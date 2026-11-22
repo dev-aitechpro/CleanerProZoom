@@ -1,52 +1,49 @@
 # Build-Portable.ps1
-# Создание портативной версии Cleaner Neurocode
+# Портативная версия Cleaner Neurocode: self-contained ZIP — рантайм зашит, установка не требуется.
+# Версия берётся из csproj — единственный источник.
 
 $ErrorActionPreference = "Stop"
+$repoRoot = $PSScriptRoot
+$csproj = Join-Path $repoRoot "CleanerProWPF\CleanerProWPF.csproj"
 
-Write-Host "========================================" -ForegroundColor Gray
-Write-Host "  Cleaner Neurocode - Portable Builder" -ForegroundColor Magenta
-Write-Host "========================================" -ForegroundColor Gray
-Write-Host ""
+$csprojText = Get-Content $csproj -Raw
+if ($csprojText -match '<Version>([^<]+)</Version>') {
+    $version = $Matches[1]
+} else {
+    Write-Host "ERROR: <Version> не найден в csproj" -ForegroundColor Red
+    exit 1
+}
+Write-Host "Version from csproj: $version" -ForegroundColor Cyan
 
-# Путь к собранным файлам
-$releasePath = "CleanerProWPF\bin\Release\net8.0-windows"
+$publishDir = Join-Path $repoRoot "installer\publish"
 
-# Проверка наличия файлов
-if (-not (Test-Path "$releasePath\CleanerNeurocode.exe")) {
-    Write-Host "ERROR: CleanerNeurocode.exe not found!" -ForegroundColor Red
-    Write-Host "Build project in Release first." -ForegroundColor Yellow
-    Write-Host "Run: dotnet build -c Release" -ForegroundColor Gray
+Write-Host "Publishing self-contained (win-x64)..." -ForegroundColor Yellow
+dotnet publish $csproj -c Release -r win-x64 --self-contained true -o $publishDir
+if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: publish failed" -ForegroundColor Red; exit 1 }
+
+if (-not (Test-Path (Join-Path $publishDir "CleanerNeurocode.exe"))) {
+    Write-Host "ERROR: CleanerNeurocode.exe не найден в публикации" -ForegroundColor Red
     exit 1
 }
 
-Write-Host "Found: $releasePath\CleanerNeurocode.exe" -ForegroundColor Green
+$portableDir = "CleanerNeurocode_${version}_Portable"
+$zipFile = "CleanerNeurocode_${version}_Portable.zip"
 
-# Создаём папку для портативной версии
-$portableDir = "CleanerNeurocode_v1.1_Portable"
-$zipFile = "CleanerNeurocode_v1.1_Portable.zip"
+if (Test-Path $portableDir) { Remove-Item $portableDir -Recurse -Force }
+if (Test-Path $zipFile) { Remove-Item $zipFile -Force }
 
-# Очистка
-if (Test-Path $portableDir) { Remove-Item -Path $portableDir -Recurse -Force }
-if (Test-Path $zipFile) { Remove-Item -Path $zipFile -Force }
-
-# Создаём папку
 New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
-
-# Копируем все файлы
 Write-Host "Copying files..." -ForegroundColor Yellow
-Copy-Item "$releasePath\*" -Destination $portableDir -Recurse -Force
-
-# Удаляем лишние файлы
+Copy-Item "$publishDir\*" -Destination $portableDir -Recurse -Force
 Remove-Item -Path "$portableDir\*.pdb" -Force -ErrorAction SilentlyContinue
 Remove-Item -Path "$portableDir\*.xml" -Force -ErrorAction SilentlyContinue
 
-# Создаём RUN.bat
 @"
 @echo off
 title Cleaner Neurocode
 color 0A
 echo ============================================================
-echo   Cleaner Neurocode v1.1
+echo   Cleaner Neurocode v${version}
 echo   Author: Neyrokod | Neuralis (Dev_Ai Tech)
 echo ============================================================
 echo.
@@ -54,14 +51,13 @@ echo Starting program...
 start "" "%~dp0CleanerNeurocode.exe"
 "@ | Out-File -FilePath "$portableDir\RUN.bat" -Encoding OEM
 
-# Создаём version.txt
 @"
-Cleaner Neurocode v1.1 Portable
-===============================
-Version: 1.1
+Cleaner Neurocode v${version} Portable
+======================================
+Version: ${version}
 Author: Neyrokod | Neuralis (Dev_Ai Tech)
 Build Date: $(Get-Date -Format 'dd.MM.yyyy HH:mm')
-Framework: .NET 8.0 (requires .NET Desktop Runtime until v1.1 self-contained release)
+Runtime: .NET 8.0 встроен (self-contained) — установка и докачки не требуются
 
 HOW TO USE:
 1. Extract the ZIP archive
@@ -74,23 +70,9 @@ CONTACTS:
 (c) 2026 Neyrokod | Neuralis (Dev_Ai Tech)
 "@ | Out-File -FilePath "$portableDir\version.txt" -Encoding UTF8
 
-# Создаём ZIP архив
 Write-Host "Creating ZIP archive..." -ForegroundColor Yellow
 Compress-Archive -Path "$portableDir\*" -DestinationPath $zipFile -Force
 
 Write-Host ""
-Write-Host "========================================" -ForegroundColor Gray
-Write-Host "  SUCCESS!" -ForegroundColor Green
-Write-Host "========================================" -ForegroundColor Gray
-Write-Host ""
-Write-Host "Portable version created:" -ForegroundColor Cyan
-Write-Host "  $zipFile" -ForegroundColor White
-Write-Host ""
-Write-Host "Size: $([math]::Round((Get-Item $zipFile).Length / 1MB, 2)) MB" -ForegroundColor Gray
-Write-Host ""
-Write-Host "To test:" -ForegroundColor Yellow
-Write-Host "  1. Extract $zipFile" -ForegroundColor White
-Write-Host "  2. Run $portableDir\RUN.bat" -ForegroundColor White
-Write-Host ""
-
-pause
+Write-Host "SUCCESS: $zipFile" -ForegroundColor Green
+Write-Host ("Size: {0:N1} MB" -f ((Get-Item $zipFile).Length / 1MB))

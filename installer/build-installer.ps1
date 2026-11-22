@@ -7,11 +7,10 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $csproj = Join-Path $repoRoot "CleanerProWPF\CleanerProWPF.csproj"
 $publishDir = Join-Path $PSScriptRoot "publish"
 
-# Версия из csproj — единственный источник
-$csprojText = Get-Content $csproj -Raw
-if ($csprojText -match '<Version>([^<]+)</Version>') {
-    $version = $Matches[1]
-} else {
+# Версия из csproj — единственный источник (XML-парс, не regex по сырому тексту)
+[xml]$csprojXml = Get-Content $csproj
+$version = $csprojXml.Project.PropertyGroup.Version | Select-Object -First 1
+if ([string]::IsNullOrWhiteSpace($version)) {
     Write-Host "ERROR: <Version> не найден в csproj" -ForegroundColor Red
     exit 1
 }

@@ -5,7 +5,7 @@
 
 !define PRODUCT_NAME "Cleaner Neurocode"
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "1.1.0"
+  !error "PRODUCT_VERSION не задан — запускайте через build-installer.ps1 (версия из csproj)"
 !endif
 !define PRODUCT_PUBLISHER "Нейрокод | Neuralis (Dev_Ai Tech)"
 !define EXE_NAME "CleanerNeurocode.exe"

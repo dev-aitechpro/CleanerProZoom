@@ -313,8 +313,8 @@ namespace CleanerProWPF
                     VerticalAlignment = VerticalAlignment.Center,
                     Foreground = Brushes.White
                 };
-                checkBox.Checked += (s, e) => { task.IsChecked = true; UpdateSelectedCount(); UpdateTotalSize(); };
-                checkBox.Unchecked += (s, e) => { task.IsChecked = false; UpdateSelectedCount(); UpdateTotalSize(); };
+            checkBox.Checked += (s, e) => { task.IsChecked = true; UpdateSelectedCount(); UpdateTotalSize(); MarkFreeableSize(); };
+            checkBox.Unchecked += (s, e) => { task.IsChecked = false; UpdateSelectedCount(); UpdateTotalSize(); MarkFreeableSize(); };
                 Grid.SetColumn(checkBox, 0);
                 grid.Children.Add(checkBox);
 
@@ -619,8 +619,7 @@ namespace CleanerProWPF
 
                 var totalBytes = scanResults.Values.Sum();
                 UpdateTotalSize();
-                _freeableLine = $"Можно освободить: {CleaningService.FormatSize(totalBytes)}";
-                UpdateSystemStatus();
+                MarkFreeableSize();
 
                 AnalyzeBtnText.Text = "🔍 АНАЛИЗ";
                 AnalyzeBtn.IsEnabled = true;
@@ -793,7 +792,11 @@ namespace CleanerProWPF
                     if (results == null)
                     {
                         foreach (var task in elevated)
+                        {
                             SetTaskStatus(task.Id, "⚠️ очистка не выполнена", Color.FromRgb(245, 158, 11));
+                            scanResults.Remove(task.Id); // размер неизвестен — из «можно освободить» исключаем
+                        }
+                        MarkFreeableSize();
                         return;
                     }
 
@@ -820,10 +823,9 @@ namespace CleanerProWPF
             CleanBtn.IsEnabled = true;
             AnalyzeBtn.IsEnabled = true;
 
-            _freeableLine = $"Можно освободить: {CleaningService.FormatSize(scanResults.Values.Sum())}";
             _settings.LastCleanUtc = DateTime.UtcNow;
             SaveSettings();
-            UpdateSystemStatus();
+            MarkFreeableSize();
 
             var summary = elevationAccepted
                 ? "✅ Очистка завершена!"
@@ -847,6 +849,15 @@ namespace CleanerProWPF
 
             scanResults[taskId] = outcome.RemainingBytes;
             UpdateTotalSize();
+        }
+
+        private void MarkFreeableSize()
+        {
+            var freeable = tasks
+                .Where(t => t.IsChecked && scanResults.ContainsKey(t.Id))
+                .Sum(t => scanResults[t.Id]);
+            _freeableLine = $"Можно освободить: {CleaningService.FormatSize(freeable)}";
+            UpdateSystemStatus();
         }
 
         private void SetTaskStatus(int taskId, string text, Color color)

@@ -329,11 +329,15 @@ namespace CleanerProWPF.Services
 
         // Честные пороги: Критично — меньше 2 ГБ или меньше 5% свободного;
         // Требуется внимание — меньше 10 ГБ; иначе зелёный (спека v1.1, тикет 05).
+        private const long MinCriticalFreeBytes = 2L * 1024 * 1024 * 1024;
+        private const long MinWarningFreeBytes = 10L * 1024 * 1024 * 1024;
+        private const double MinCriticalFreePercent = 5.0;
+
         public SystemStatusInfo ComputeSystemStatus(long freeBytes, long totalBytes)
         {
             var freePercent = totalBytes > 0 ? (double)freeBytes / totalBytes * 100 : 0;
 
-            if (totalBytes <= 0 || freeBytes < 2L * 1024 * 1024 * 1024 || freePercent < 5)
+            if (totalBytes <= 0 || freeBytes < MinCriticalFreeBytes || freePercent < MinCriticalFreePercent)
             {
                 return new SystemStatusInfo
                 {
@@ -344,7 +348,7 @@ namespace CleanerProWPF.Services
                 };
             }
 
-            if (freeBytes < 10L * 1024 * 1024 * 1024)
+            if (freeBytes < MinWarningFreeBytes)
             {
                 return new SystemStatusInfo
                 {
