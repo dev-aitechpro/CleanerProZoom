@@ -422,6 +422,10 @@ namespace CleanerProWPF
                 if (path.StartsWith("cmd://"))
                 {
                     var cmd = path.Replace("cmd://", "");
+                    var confirm = MessageBox.Show($"Выполнить действие?\n{cmd}", "Подтверждение действия",
+                                                  MessageBoxButton.YesNo, MessageBoxImage.Question);
+                    if (confirm != MessageBoxResult.Yes)
+                        return;
                     System.Diagnostics.Process.Start("cmd", $"/c {cmd}");
                     MessageBox.Show($"Выполнено: {cmd}", "Информация", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
