@@ -1,19 +1,24 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace CleanerProWPF.Services
 {
-    /// <summary>
-    /// Результат Анализа одной Задачи очистки.
-    /// </summary>
-    public class TaskAnalysisResult
-    {
-        public int TaskId { get; init; }
-        public long Size { get; init; }
-        public bool Failed { get; init; }
-    }
+        /// <summary>
+        /// Результат Анализа одной Задачи очистки.
+        /// </summary>
+        public class TaskAnalysisResult
+        {
+            public int TaskId { get; init; }
+            public long Size { get; init; }
+            public bool Failed { get; init; }
+            /// <summary>Анализ не удался из-за отказа доступа — нужны права администратора.</summary>
+            public bool Denied { get; init; }
+            /// <summary>Путь не существует (например, папка удалена).</summary>
+            public bool Missing { get; init; }
+        }
 
     /// <summary>
     /// Результат Очистки одной Задачи очистки.
@@ -50,10 +55,10 @@ namespace CleanerProWPF.Services
         {
             var resolved = ResolvePath(path);
             if (!Directory.Exists(resolved))
-                return new TaskAnalysisResult { TaskId = taskId, Size = 0, Failed = true };
+                return new TaskAnalysisResult { TaskId = taskId, Size = 0, Failed = true, Missing = true };
 
-            var size = GetDirectorySize(resolved, out var failed);
-            return new TaskAnalysisResult { TaskId = taskId, Size = size, Failed = failed };
+            var size = GetDirectorySize(resolved, out var failed, out var denied);
+            return new TaskAnalysisResult { TaskId = taskId, Size = size, Failed = failed, Denied = denied };
         }
 
         /// <summary>
@@ -392,27 +397,45 @@ namespace CleanerProWPF.Services
             return path.Contains("%") ? Environment.ExpandEnvironmentVariables(path) : path;
         }
 
-        private static long GetDirectorySize(string path, out bool failed)
+        /// <summary>
+        /// Best-effort подсчёт: защищённые подпапки пропускаются (denied=true),
+        /// размер всего доступного считается.
+        /// </summary>
+        private static long GetDirectorySize(string path, out bool failed, out bool denied)
         {
             long size = 0;
             failed = false;
-            try
+            denied = false;
+            var stack = new Stack<string>();
+            stack.Push(path);
+            while (stack.Count > 0)
             {
-                var files = Directory.GetFiles(path, "*", SearchOption.AllDirectories);
-                foreach (var file in files)
+                var dir = stack.Pop();
+                try
                 {
-                    try
+                    foreach (var file in Directory.EnumerateFiles(dir))
                     {
-                        var fi = new FileInfo(file);
-                        size += fi.Length;
+                        try
+                        {
+                            size += new FileInfo(file).Length;
+                        }
+                        catch { }
                     }
-                    catch { }
+                    foreach (var sub in Directory.EnumerateDirectories(dir))
+                        stack.Push(sub);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    denied = true;
+                }
+                catch
+                {
+                    denied = true;
                 }
             }
-            catch
-            {
-                failed = true;
-            }
+            // Всё, что удалось прочитать, — считаем; «нужны права» только если нечитаемо всё
+            if (size > 0)
+                denied = false;
             return size;
         }
     }

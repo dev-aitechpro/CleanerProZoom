@@ -52,11 +52,13 @@ namespace CleanerProWPF.Tests
         }
 
         [Fact]
-        public void Analyze_MissingPath_MarksFailed()
+        public void Analyze_MissingPath_MarksMissing()
         {
             var result = _service.Analyze(1, Path.Combine(_dir, "no-such-dir"));
 
             Assert.True(result.Failed);
+            Assert.True(result.Missing);
+            Assert.False(result.Denied);
             Assert.Equal(0, result.Size);
         }
 

@@ -20,7 +20,7 @@ namespace CleanerProWPF
         private int _nextCustomId = 10;
         private List<TaskItem> tasks = new List<TaskItem>();
         private Dictionary<int, long> scanResults = new Dictionary<int, long>();
-        private HashSet<int> scanErrors = new HashSet<int>();
+        private Dictionary<int, string> scanFailures = new Dictionary<int, string>();
         private string _freeableLine;
 
         public MainWindow()
@@ -309,7 +309,6 @@ namespace CleanerProWPF
                     Tag = task.Id,
                     Margin = new Thickness(0, 0, 6, 0),
                     Padding = new Thickness(6, 3, 6, 3),
-                    Background = Brushes.Transparent,
                     VerticalAlignment = VerticalAlignment.Center,
                     Foreground = Brushes.White
                 };
@@ -568,7 +567,7 @@ namespace CleanerProWPF
             await System.Threading.Tasks.Task.Run(() =>
             {
                 scanResults.Clear();
-                scanErrors.Clear();
+                scanFailures.Clear();
                 var toScan = tasks.Where(t => !t.IsReady).ToList();
                 int scanned = 0;
                 foreach (var task in toScan)
@@ -579,7 +578,8 @@ namespace CleanerProWPF
 
                     var scan = _cleaning.Analyze(task.Id, task.Path);
                     scanResults[scan.TaskId] = scan.Size;
-                    if (scan.Failed) scanErrors.Add(scan.TaskId);
+                    if (scan.Failed)
+                        scanFailures[scan.TaskId] = scan.Denied ? "denied" : scan.Missing ? "missing" : "error";
                 }
             });
 
@@ -598,7 +598,18 @@ namespace CleanerProWPF
                         var statusText = FindStatusTextBlock(task.Id);
                         if (statusText != null && !task.IsReady)
                         {
-                            if (scanErrors.Contains(task.Id))
+                            var failureKind = scanFailures.TryGetValue(task.Id, out var kind) ? kind : null;
+                            if (failureKind == "denied")
+                            {
+                                statusText.Text = "нужны права администратора";
+                                statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
+                            }
+                            else if (failureKind == "missing")
+                            {
+                                statusText.Text = "папка не найдена";
+                                statusText.Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166));
+                            }
+                            else if (failureKind == "error")
                             {
                                 statusText.Text = "⚠️ ошибка сканирования";
                                 statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
