@@ -18,6 +18,12 @@ namespace CleanerProWPF
         public MainWindow()
         {
             InitializeComponent();
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                // MOT-011: анимации выключены в Windows — декоративный hover-scale кнопок не запускаем
+                AnalyzeBtn.Triggers.Clear();
+                CleanBtn.Triggers.Clear();
+            }
             CheckAdminRights();
             InitializeTasks();
             UpdateSelectedCount();
@@ -234,10 +240,20 @@ namespace CleanerProWPF
                     var scaleTransform = border.RenderTransform as ScaleTransform;
                     if (scaleTransform != null)
                     {
-                        var animX = new DoubleAnimation(1.01, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
-                        var animY = new DoubleAnimation(1.01, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
-                        scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, animX);
-                        scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, animY);
+                        if (SystemParameters.ClientAreaAnimation)
+                        {
+                            var animX = new DoubleAnimation(1.01, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
+                            var animY = new DoubleAnimation(1.01, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
+                            scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, animX);
+                            scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, animY);
+                        }
+                        else
+                        {
+                            scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                            scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                            scaleTransform.ScaleX = 1.01;
+                            scaleTransform.ScaleY = 1.01;
+                        }
                     }
                 };
                 border.MouseLeave += (s, e) =>
@@ -245,10 +261,20 @@ namespace CleanerProWPF
                     var scaleTransform = border.RenderTransform as ScaleTransform;
                     if (scaleTransform != null)
                     {
-                        var animX = new DoubleAnimation(1, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
-                        var animY = new DoubleAnimation(1, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
-                        scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, animX);
-                        scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, animY);
+                        if (SystemParameters.ClientAreaAnimation)
+                        {
+                            var animX = new DoubleAnimation(1, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
+                            var animY = new DoubleAnimation(1, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
+                            scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, animX);
+                            scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, animY);
+                        }
+                        else
+                        {
+                            scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                            scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                            scaleTransform.ScaleX = 1;
+                            scaleTransform.ScaleY = 1;
+                        }
                     }
                 };
 
