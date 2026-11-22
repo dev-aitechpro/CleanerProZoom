@@ -93,6 +93,42 @@ namespace CleanerProWPF.Services
         }
 
         /// <summary>
+        /// Требует ли задача очистки прав администратора: путь под системным каталогом Windows.
+        /// </summary>
+        public bool NeedsElevation(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return false;
+
+            var resolved = ResolvePath(path);
+            if (string.IsNullOrWhiteSpace(resolved))
+                return false;
+
+            try
+            {
+                var systemRoot = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                if (string.IsNullOrEmpty(systemRoot))
+                    return false;
+
+                var fullCandidate = Path.GetFullPath(resolved.TrimEnd('"'));
+                var fullRoot = Path.GetFullPath(systemRoot);
+
+                var candidateUri = new Uri(EnsureTrailingSeparator(fullCandidate));
+                var rootUri = new Uri(EnsureTrailingSeparator(fullRoot));
+                return rootUri.IsBaseOf(candidateUri);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string EnsureTrailingSeparator(string path)
+        {
+            return path.EndsWith(Path.DirectorySeparatorChar.ToString()) ? path : path + Path.DirectorySeparatorChar;
+        }
+
+        /// <summary>
         /// Метрики системного диска; null, если диск недоступен.
         /// </summary>
         public (long FreeBytes, long TotalBytes)? ReadSystemDriveMetrics()
