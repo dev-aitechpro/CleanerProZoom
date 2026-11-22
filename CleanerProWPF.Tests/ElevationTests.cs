@@ -45,6 +45,8 @@ namespace CleanerProWPF.Tests
             Assert.False(_service.NeedsElevation(""));
             Assert.False(_service.NeedsElevation("C:\\Users\\someone\\cache"));
             Assert.False(_service.NeedsElevation("%TEMP%"));
+            Assert.False(_service.NeedsElevation("cmd://ipconfig /flushdns"), "Действие не требует прав");
+            Assert.False(_service.NeedsElevation("cmd://cleanmgr"), "Действие не требует прав");
         }
 
         // ---------- ElevatedCleanRunner ----------
@@ -60,18 +62,18 @@ namespace CleanerProWPF.Tests
             File.WriteAllBytes(Path.Combine(dir2, "g.bin"), new byte[50]);
 
             var jobsPath = Path.Combine(_dir, "jobs.json");
-            File.WriteAllText(jobsPath, JsonSerializer.Serialize(new List<ElevatedJob>
+            File.WriteAllText(jobsPath, JsonSerializer.Serialize(new List<ElevatedCleanTask>
             {
-                new ElevatedJob { Id = 2, Path = dir1 },
-                new ElevatedJob { Id = 3, Path = dir2 }
+                new ElevatedCleanTask { Id = 2, Path = dir1 },
+                new ElevatedCleanTask { Id = 3, Path = dir2 }
             }));
 
             ElevatedCleanRunner.Run(jobsPath);
 
-            var resultsPath = jobsPath + ".results.json";
+            var resultsPath = jobsPath + ElevatedCleanRunner.ResultsSuffix;
             Assert.True(File.Exists(resultsPath), "файл результатов должен быть создан");
 
-            var results = JsonSerializer.Deserialize<List<ElevatedJobResult>>(File.ReadAllText(resultsPath));
+            var results = JsonSerializer.Deserialize<List<TaskCleanResult>>(File.ReadAllText(resultsPath));
             Assert.NotNull(results);
             Assert.Equal(2, results.Count);
             Assert.All(results, r => Assert.True(r.Cleaned));
@@ -85,14 +87,14 @@ namespace CleanerProWPF.Tests
         public void ElevatedCleanRunner_MissingPath_ReportsNotCleaned()
         {
             var jobsPath = Path.Combine(_dir, "jobs2.json");
-            File.WriteAllText(jobsPath, JsonSerializer.Serialize(new List<ElevatedJob>
+            File.WriteAllText(jobsPath, JsonSerializer.Serialize(new List<ElevatedCleanTask>
             {
-                new ElevatedJob { Id = 9, Path = Path.Combine(_dir, "no-such-dir") }
+                new ElevatedCleanTask { Id = 9, Path = Path.Combine(_dir, "no-such-dir") }
             }));
 
             ElevatedCleanRunner.Run(jobsPath);
 
-            var results = JsonSerializer.Deserialize<List<ElevatedJobResult>>(File.ReadAllText(jobsPath + ".results.json"));
+            var results = JsonSerializer.Deserialize<List<TaskCleanResult>>(File.ReadAllText(jobsPath + ElevatedCleanRunner.ResultsSuffix));
             var single = Assert.Single(results);
             Assert.False(single.Cleaned);
         }

@@ -545,7 +545,7 @@ namespace CleanerProWPF
 
         private async void CleanBtn_Click(object sender, RoutedEventArgs e)
         {
-            var selected = tasks.Where(t => t.IsChecked && !t.IsReady).ToList();
+            var selected = tasks.Where(t => t.IsChecked).ToList();
             if (!selected.Any())
             {
                 MessageBox.Show("Не выбрано ни одной категории для очистки", "Информация",
@@ -557,8 +557,8 @@ namespace CleanerProWPF
             var normal = selected.Except(elevated).ToList();
 
             var confirmText = elevated.Count > 0
-                ? "Вы уверены, что хотите очистить выбранные категории?\nЭто действие нельзя отменить.\n\nДля системных задач потребуется одно подтверждение прав администратора."
-                : "Вы уверены, что хотите очистить выбранные категории?\nЭто действие нельзя отменить.";
+                ? "Вы уверены, что хотите очистить выбранные задачи очистки?\nЭто действие нельзя отменить.\n\nДля системных задач потребуется одно подтверждение прав администратора."
+                : "Вы уверены, что хотите очистить выбранные задачи очистки?\nЭто действие нельзя отменить.";
             var result = MessageBox.Show(confirmText, "Подтверждение очистки",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (result != MessageBoxResult.Yes)
@@ -569,6 +569,7 @@ namespace CleanerProWPF
             CleanBtnText.Text = "🧹 Очистка...";
 
             bool elevationAccepted = false;
+            string elevationFailure = null;
             string jobsPath = null;
             System.Diagnostics.Process elevatedProc = null;
 
@@ -577,13 +578,13 @@ namespace CleanerProWPF
                 try
                 {
                     jobsPath = Path.Combine(Path.GetTempPath(), "cn-elevated-" + Guid.NewGuid().ToString("N") + ".json");
-                    var jobs = elevated.Select(t => new ElevatedJob { Id = t.Id, Path = t.Path }).ToList();
+                    var jobs = elevated.Select(t => new ElevatedCleanTask { Id = t.Id, Path = t.Path }).ToList();
                     File.WriteAllText(jobsPath, System.Text.Json.JsonSerializer.Serialize(jobs));
 
                     var psi = new System.Diagnostics.ProcessStartInfo
                     {
                         FileName = Environment.ProcessPath,
-                        Arguments = $"--elevated-clean \"{jobsPath}\"",
+                        Arguments = $"{ElevatedCleanRunner.CommandLineFlag} \"{jobsPath}\"",
                         UseShellExecute = true,
                         Verb = "runas"
                     };
@@ -596,6 +597,7 @@ namespace CleanerProWPF
                 }
                 catch (Exception ex)
                 {
+                    elevationFailure = ex.Message;
                     MessageBox.Show($"Не удалось запустить очистку с правами администратора:\n{ex.Message}",
                                   "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
@@ -607,11 +609,19 @@ namespace CleanerProWPF
                 {
                     try
                     {
+                        if (task.Path.StartsWith("cmd://"))
+                        {
+                            var cmd = task.Path.Replace("cmd://", "");
+                            System.Diagnostics.Process.Start("cmd", $"/c {cmd}");
+                            Dispatcher.Invoke(() => SetTaskStatus(task.Id, "✅ выполнено", Color.FromRgb(42, 182, 116)));
+                            continue;
+                        }
+
                         var outcome = _cleaning.Clean(task.Id, task.Path);
                         if (!outcome.Cleaned)
                             continue;
 
-                        Dispatcher.Invoke(() => UpdateTaskCleanResult(task.Id, outcome.RemainingBytes, outcome.FailedFiles));
+                        Dispatcher.Invoke(() => UpdateTaskCleanResult(task.Id, outcome));
                     }
                     catch (Exception ex)
                     {
@@ -628,16 +638,23 @@ namespace CleanerProWPF
 
                 if (!elevationAccepted)
                 {
-                    Dispatcher.Invoke(() => MarkTasksNeedElevation(elevated));
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (elevationFailure != null)
+                            foreach (var task in elevated)
+                                SetTaskStatus(task.Id, "⚠️ очистка не выполнена", Color.FromRgb(245, 158, 11));
+                        else
+                            MarkTasksNeedElevation(elevated);
+                    });
                     return;
                 }
 
                 elevatedProc.WaitForExit();
 
-                List<ElevatedJobResult> results = null;
+                List<TaskCleanResult> results = null;
                 try
                 {
-                    results = System.Text.Json.JsonSerializer.Deserialize<List<ElevatedJobResult>>(File.ReadAllText(jobsPath + ".results.json"));
+                    results = System.Text.Json.JsonSerializer.Deserialize<List<TaskCleanResult>>(File.ReadAllText(jobsPath + ElevatedCleanRunner.ResultsSuffix));
                 }
                 catch { }
 
@@ -646,39 +663,27 @@ namespace CleanerProWPF
                     if (results == null)
                     {
                         foreach (var task in elevated)
-                        {
-                            var statusText = FindStatusTextBlock(task.Id);
-                            if (statusText != null)
-                            {
-                                statusText.Text = "⚠️ очистка не выполнена";
-                                statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-                            }
-                        }
+                            SetTaskStatus(task.Id, "⚠️ очистка не выполнена", Color.FromRgb(245, 158, 11));
                         return;
                     }
 
                     foreach (var r in results)
                     {
-                        var task = tasks.FirstOrDefault(t => t.Id == r.Id);
+                        var task = tasks.FirstOrDefault(t => t.Id == r.TaskId);
                         if (task == null)
                             continue;
 
                         if (!r.Cleaned)
                         {
-                            var statusText = FindStatusTextBlock(task.Id);
-                            if (statusText != null)
-                            {
-                                statusText.Text = "требуются права администратора";
-                                statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-                            }
+                            SetTaskStatus(task.Id, "требуются права администратора", Color.FromRgb(245, 158, 11));
                             continue;
                         }
 
-                        UpdateTaskCleanResult(r.Id, r.RemainingBytes, r.FailedFiles);
+                        UpdateTaskCleanResult(task.Id, r);
                     }
                 });
 
-                try { File.Delete(jobsPath); File.Delete(jobsPath + ".results.json"); } catch { }
+                try { File.Delete(jobsPath); File.Delete(jobsPath + ElevatedCleanRunner.ResultsSuffix); } catch { }
             });
 
             CleanBtnText.Text = "🧹 ОЧИСТИТЬ";
@@ -687,46 +692,42 @@ namespace CleanerProWPF
 
             var summary = elevationAccepted
                 ? "✅ Очистка завершена!"
-                : (elevated.Count > 0
-                    ? "✅ Очистка завершена без системных задач — не подтверждены права администратора."
-                    : "✅ Очистка завершена!");
+                : (elevationFailure != null
+                    ? "⚠️ Очистка завершена, но системные задачи не выполнены: не удалось запустить повышение прав."
+                    : (elevated.Count > 0
+                        ? "✅ Очистка завершена без системных задач — не подтверждены права администратора."
+                        : "✅ Очистка завершена!"));
             MessageBox.Show(summary, "Готово", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
-        private void UpdateTaskCleanResult(int taskId, long remainingBytes, int failedFiles)
+        private void UpdateTaskCleanResult(int taskId, TaskCleanResult outcome)
         {
             var sizeText = FindSizeTextBlock(taskId);
-            if (sizeText != null) sizeText.Text = CleaningService.FormatSize(remainingBytes);
+            if (sizeText != null) sizeText.Text = CleaningService.FormatSize(outcome.RemainingBytes);
 
+            if (outcome.FailedFiles > 0)
+                SetTaskStatus(taskId, $"⚠️ очищено частично ({outcome.FailedFiles} не удалено)", Color.FromRgb(245, 158, 11));
+            else
+                SetTaskStatus(taskId, "✅ Очищено", Color.FromRgb(42, 182, 116));
+
+            scanResults[taskId] = outcome.RemainingBytes;
+            UpdateTotalSize();
+        }
+
+        private void SetTaskStatus(int taskId, string text, Color color)
+        {
             var statusText = FindStatusTextBlock(taskId);
             if (statusText != null)
             {
-                if (failedFiles > 0)
-                {
-                    statusText.Text = $"⚠️ очищено частично ({failedFiles} не удалено)";
-                    statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-                }
-                else
-                {
-                    statusText.Text = "✅ Очищено";
-                    statusText.Foreground = new SolidColorBrush(Color.FromRgb(42, 182, 116));
-                }
+                statusText.Text = text;
+                statusText.Foreground = new SolidColorBrush(color);
             }
-            scanResults[taskId] = remainingBytes;
-            UpdateTotalSize();
         }
 
         private void MarkTasksNeedElevation(List<TaskItem> tasksToMark)
         {
             foreach (var task in tasksToMark)
-            {
-                var statusText = FindStatusTextBlock(task.Id);
-                if (statusText != null)
-                {
-                    statusText.Text = "требуются права администратора";
-                    statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-                }
-            }
+                SetTaskStatus(task.Id, "требуются права администратора", Color.FromRgb(245, 158, 11));
         }
 
         private void Window_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)

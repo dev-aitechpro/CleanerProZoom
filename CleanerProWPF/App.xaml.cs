@@ -31,7 +31,7 @@ namespace CleanerProWPF
             };
 
             // Повышенный воркер: exe запущен с правами администратора для очистки системных задач.
-            if (e.Args.Length >= 2 && e.Args[0] == "--elevated-clean")
+            if (e.Args.Length >= 2 && e.Args[0] == ElevatedCleanRunner.CommandLineFlag)
             {
                 ElevatedCleanRunner.Run(e.Args[1]);
                 Shutdown();
