@@ -46,3 +46,7 @@ _ReSharper*/
 # Installer build outputs
 installer/publish/
 installer/*.exe
+
+## Портативная сборка
+CleanerNeurocode_*_Portable/
+CleanerNeurocode_*_Portable.zip
