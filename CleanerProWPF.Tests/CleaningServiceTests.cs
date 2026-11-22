@@ -38,7 +38,7 @@ namespace CleanerProWPF.Tests
 
             var result = _service.Analyze(1, _dir);
 
-            Assert.False(result.ScanFailed);
+            Assert.False(result.Failed);
             Assert.Equal(300, result.Size);
         }
 
@@ -47,7 +47,7 @@ namespace CleanerProWPF.Tests
         {
             var result = _service.Analyze(1, _dir);
 
-            Assert.False(result.ScanFailed);
+            Assert.False(result.Failed);
             Assert.Equal(0, result.Size);
         }
 
@@ -56,7 +56,7 @@ namespace CleanerProWPF.Tests
         {
             var result = _service.Analyze(1, Path.Combine(_dir, "no-such-dir"));
 
-            Assert.True(result.ScanFailed);
+            Assert.True(result.Failed);
             Assert.Equal(0, result.Size);
         }
 
@@ -70,7 +70,7 @@ namespace CleanerProWPF.Tests
 
                 var result = _service.Analyze(1, "%CN_TEST_DIR%");
 
-                Assert.False(result.ScanFailed);
+                Assert.False(result.Failed);
                 Assert.Equal(42, result.Size);
             }
             finally

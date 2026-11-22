@@ -473,7 +473,7 @@ namespace CleanerProWPF
 
                     var scan = _cleaning.Analyze(task.Id, task.Path);
                     scanResults[scan.TaskId] = scan.Size;
-                    if (scan.ScanFailed) scanErrors.Add(scan.TaskId);
+                    if (scan.Failed) scanErrors.Add(scan.TaskId);
                 }
             });
 

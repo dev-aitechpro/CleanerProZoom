@@ -7,11 +7,11 @@ namespace CleanerProWPF.Services
     /// <summary>
     /// Результат Анализа одной Задачи очистки.
     /// </summary>
-    public class TaskScanResult
+    public class TaskAnalysisResult
     {
         public int TaskId { get; init; }
         public long Size { get; init; }
-        public bool ScanFailed { get; init; }
+        public bool Failed { get; init; }
     }
 
     /// <summary>
@@ -45,14 +45,14 @@ namespace CleanerProWPF.Services
         /// <summary>
         /// Анализ: подсчёт размера содержимого пути без удаления.
         /// </summary>
-        public TaskScanResult Analyze(int taskId, string path)
+        public TaskAnalysisResult Analyze(int taskId, string path)
         {
             var resolved = ResolvePath(path);
             if (!Directory.Exists(resolved))
-                return new TaskScanResult { TaskId = taskId, Size = 0, ScanFailed = true };
+                return new TaskAnalysisResult { TaskId = taskId, Size = 0, Failed = true };
 
             var size = GetDirectorySize(resolved, out var failed);
-            return new TaskScanResult { TaskId = taskId, Size = size, ScanFailed = failed };
+            return new TaskAnalysisResult { TaskId = taskId, Size = size, Failed = failed };
         }
 
         /// <summary>
