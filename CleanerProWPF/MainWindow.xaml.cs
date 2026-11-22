@@ -7,11 +7,13 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using CleanerProWPF.Services;
 
 namespace CleanerProWPF
 {
     public partial class MainWindow : Window
     {
+        private readonly CleaningService _cleaning = new CleaningService();
         private List<TaskItem> tasks = new List<TaskItem>();
         private Dictionary<int, long> scanResults = new Dictionary<int, long>();
         private HashSet<int> scanErrors = new HashSet<int>();
@@ -57,106 +59,46 @@ namespace CleanerProWPF
         {
             try
             {
-                var drives = DriveInfo.GetDrives();
-                var systemDrive = drives.FirstOrDefault(d => d.Name == Environment.SystemDirectory.Substring(0, 3));
+                var status = _cleaning.ComputeSystemStatus();
 
-                string statusText = "Отлично";
-                string statusColor = "#2ab674";
-                string statusIcon = "🛡️";
-                string details = "Система чиста и оптимизирована";
-
-                if (systemDrive != null && systemDrive.IsReady)
+                var statusBox = FindName("SystemStatusBox") as StackPanel;
+                if (statusBox != null)
                 {
-                    var totalSpace = systemDrive.TotalSize;
-                    var freeSpace = systemDrive.TotalFreeSpace;
-                    var usedSpace = totalSpace - freeSpace;
-                    var freePercent = (double)freeSpace / totalSpace * 100;
-                    var usedPercent = (double)usedSpace / totalSpace * 100;
+                    statusBox.Children.Clear();
 
-                    if (freeSpace < 5L * 1024 * 1024 * 1024)
+                    var header = new TextBlock
                     {
-                        statusText = "Критично!";
-                        statusColor = "#ef4444";
-                        statusIcon = "⚠️";
-                        details = $"Свободно {FormatSize(freeSpace)} из {FormatSize(totalSpace)} ({freePercent:F0}%)";
-                    }
-                    else if (freeSpace < 20L * 1024 * 1024 * 1024)
+                        Text = "Состояние системы",
+                        FontSize = 12,
+                        Foreground = (Brush)FindResource("TextSecondary")
+                    };
+                    statusBox.Children.Add(header);
+
+                    var valueBlock = new TextBlock
                     {
-                        statusText = "Требуется внимание";
-                        statusColor = "#f59e0b";
-                        statusIcon = "🔶";
-                        details = $"Свободно {FormatSize(freeSpace)} из {FormatSize(totalSpace)} ({freePercent:F0}%)";
-                    }
-                    else if (usedPercent > 85)
+                        FontSize = 18,
+                        FontWeight = FontWeights.Bold,
+                        Margin = new Thickness(0, 2, 0, 0)
+                    };
+                    var converter = new BrushConverter();
+                    valueBlock.Foreground = (Brush)converter.ConvertFromString(status.StatusColor);
+                    valueBlock.Inlines.Add(new Run(status.StatusIcon + " "));
+                    valueBlock.Inlines.Add(new Run(status.StatusText));
+                    statusBox.Children.Add(valueBlock);
+
+                    var detailsBlock = new TextBlock
                     {
-                        statusText = "Хорошо";
-                        statusColor = "#2ab674";
-                        statusIcon = "✅";
-                        details = $"Свободно {FormatSize(freeSpace)} из {FormatSize(totalSpace)} ({freePercent:F0}%)";
-                    }
-                    else
-                    {
-                        statusText = "Отлично";
-                        statusColor = "#2ab674";
-                        statusIcon = "🛡️";
-                        details = $"Свободно {FormatSize(freeSpace)} из {FormatSize(totalSpace)} ({freePercent:F0}%)";
-                    }
+                        Text = status.Details,
+                        FontSize = 11,
+                        Foreground = (Brush)FindResource("TextSecondary")
+                    };
+                    statusBox.Children.Add(detailsBlock);
                 }
-
-                Dispatcher.Invoke(() =>
-                {
-                    var statusBox = FindName("SystemStatusBox") as StackPanel;
-                    if (statusBox != null)
-                    {
-                        statusBox.Children.Clear();
-
-                        var header = new TextBlock
-                        {
-                            Text = "Состояние системы",
-                            FontSize = 12,
-                            Foreground = (Brush)FindResource("TextSecondary")
-                        };
-                        statusBox.Children.Add(header);
-
-                        var valueBlock = new TextBlock
-                        {
-                            FontSize = 18,
-                            FontWeight = FontWeights.Bold,
-                            Margin = new Thickness(0, 2, 0, 0)
-                        };
-                        var converter = new BrushConverter();
-                        valueBlock.Foreground = (Brush)converter.ConvertFromString(statusColor);
-                        valueBlock.Inlines.Add(new Run(statusIcon + " "));
-                        valueBlock.Inlines.Add(new Run(statusText));
-                        statusBox.Children.Add(valueBlock);
-
-                        var detailsBlock = new TextBlock
-                        {
-                            Text = details,
-                            FontSize = 11,
-                            Foreground = (Brush)FindResource("TextSecondary")
-                        };
-                        statusBox.Children.Add(detailsBlock);
-                    }
-                });
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Ошибка обновления статуса: {ex.Message}");
             }
-        }
-
-        private string FormatSize(long bytes)
-        {
-            string[] sizes = { "Б", "КБ", "МБ", "ГБ", "ТБ" };
-            double len = bytes;
-            int order = 0;
-            while (len >= 1024 && order < sizes.Length - 1)
-            {
-                order++;
-                len = len / 1024;
-            }
-            return $"{len:0.#} {sizes[order]}";
         }
 
         private void InitializeTasks()
@@ -455,7 +397,7 @@ namespace CleanerProWPF
                 }
             }
 
-            TotalSizeText.Text = $"Всего: {FormatSize(total)}";
+            TotalSizeText.Text = $"Всего: {CleaningService.FormatSize(total)}";
         }
 
         private void OpenPath(string path)
@@ -529,27 +471,9 @@ namespace CleanerProWPF
                     int progress = scanned;
                     Dispatcher.Invoke(() => { AnalyzeBtnText.Text = $"🔄 {progress} из {toScan.Count}..."; });
 
-                    long size = 0;
-                    bool scanFailed = false;
-                    string resolvedPath = task.Path;
-
-                    if (resolvedPath.Contains("%"))
-                    {
-                        resolvedPath = Environment.ExpandEnvironmentVariables(resolvedPath);
-                    }
-
-                    if (Directory.Exists(resolvedPath))
-                    {
-                        size = GetDirectorySize(resolvedPath, out scanFailed);
-                        System.Diagnostics.Debug.WriteLine($"Task {task.Id} ({task.Name}): {size} bytes");
-                    }
-                    else
-                    {
-                        scanFailed = true;
-                        System.Diagnostics.Debug.WriteLine($"Папка не существует: {resolvedPath}");
-                    }
-                    scanResults[task.Id] = size;
-                    if (scanFailed) scanErrors.Add(task.Id);
+                    var scan = _cleaning.Analyze(task.Id, task.Path);
+                    scanResults[scan.TaskId] = scan.Size;
+                    if (scan.ScanFailed) scanErrors.Add(scan.TaskId);
                 }
             });
 
@@ -562,7 +486,7 @@ namespace CleanerProWPF
                         var sizeText = FindSizeTextBlock(task.Id);
                         if (sizeText != null)
                         {
-                            sizeText.Text = FormatSize(size);
+                            sizeText.Text = CleaningService.FormatSize(size);
                         }
 
                         var statusText = FindStatusTextBlock(task.Id);
@@ -594,7 +518,7 @@ namespace CleanerProWPF
                 AnalyzeBtn.IsEnabled = true;
                 CleanBtn.IsEnabled = true;
 
-                MessageBox.Show($"✅ Анализ завершён!\nНайдено {FormatSize(totalBytes)} для очистки",
+                MessageBox.Show($"✅ Анализ завершён!\nНайдено {CleaningService.FormatSize(totalBytes)} для очистки",
                                "Результат анализа", MessageBoxButton.OK, MessageBoxImage.Information);
             });
         }
@@ -641,31 +565,6 @@ namespace CleanerProWPF
             return null;
         }
 
-        private long GetDirectorySize(string path, out bool failed)
-        {
-            long size = 0;
-            failed = false;
-            try
-            {
-                var files = Directory.GetFiles(path, "*", SearchOption.AllDirectories);
-                foreach (var file in files)
-                {
-                    try
-                    {
-                        var fi = new FileInfo(file);
-                        size += fi.Length;
-                    }
-                    catch { }
-                }
-            }
-            catch (Exception ex)
-            {
-                failed = true;
-                System.Diagnostics.Debug.WriteLine($"Ошибка в GetDirectorySize: {ex.Message}");
-            }
-            return size;
-        }
-
         private async void CleanBtn_Click(object sender, RoutedEventArgs e)
         {
             var selected = tasks.Where(t => t.IsChecked && !t.IsReady).ToList();
@@ -702,53 +601,32 @@ namespace CleanerProWPF
                             continue;
                         }
 
-                        string resolvedPath = task.Path;
-                        if (resolvedPath.Contains("%"))
-                        {
-                            resolvedPath = Environment.ExpandEnvironmentVariables(resolvedPath);
-                        }
+                        var outcome = _cleaning.Clean(task.Id, task.Path);
+                        if (!outcome.Cleaned)
+                            continue;
 
-                        if (Directory.Exists(resolvedPath))
+                        Dispatcher.Invoke(() =>
                         {
-                            long remaining = 0;
-                            int failedFiles = 0;
-                            var files = Directory.GetFiles(resolvedPath, "*", SearchOption.AllDirectories);
-                            foreach (var file in files)
+                            var sizeText = FindSizeTextBlock(task.Id);
+                            if (sizeText != null) sizeText.Text = CleaningService.FormatSize(outcome.RemainingBytes);
+
+                            var statusText = FindStatusTextBlock(task.Id);
+                            if (statusText != null)
                             {
-                                try
+                                if (outcome.FailedFiles > 0)
                                 {
-                                    remaining += new FileInfo(file).Length;
-                                    File.Delete(file);
+                                    statusText.Text = $"⚠️ очищено частично ({outcome.FailedFiles} не удалено)";
+                                    statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
                                 }
-                                catch
+                                else
                                 {
-                                    failedFiles++;
+                                    statusText.Text = "✅ Очищено";
+                                    statusText.Foreground = new SolidColorBrush(Color.FromRgb(42, 182, 116));
                                 }
                             }
-
-                            Dispatcher.Invoke(() =>
-                            {
-                                var sizeText = FindSizeTextBlock(task.Id);
-                                if (sizeText != null) sizeText.Text = FormatSize(remaining);
-
-                                var statusText = FindStatusTextBlock(task.Id);
-                                if (statusText != null)
-                                {
-                                    if (failedFiles > 0)
-                                    {
-                                        statusText.Text = $"⚠️ очищено частично ({failedFiles} не удалено)";
-                                        statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-                                    }
-                                    else
-                                    {
-                                        statusText.Text = "✅ Очищено";
-                                        statusText.Foreground = new SolidColorBrush(Color.FromRgb(42, 182, 116));
-                                    }
-                                }
-                                scanResults[task.Id] = remaining;
-                                UpdateTotalSize();
-                            });
-                        }
+                            scanResults[task.Id] = outcome.RemainingBytes;
+                            UpdateTotalSize();
+                        });
                     }
                     catch (Exception ex)
                     {
