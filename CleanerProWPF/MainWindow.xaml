@@ -230,7 +230,7 @@
                                     </Style>
                                 </Button.Style>
                                 <Button.Content>
-                                    <TextBlock x:Name="AnalyzeBtnText" Text="🔍 АНАЛИЗ" Foreground="#2f6bff" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="AnalyzeBtnText" Text="🔍 АНАЛИЗ" Foreground="#6b96ff" FontSize="14" FontWeight="SemiBold"/>
                                 </Button.Content>
                             </Button>
 
@@ -282,7 +282,7 @@
                                     </Style>
                                 </Button.Style>
                                 <Button.Content>
-                                    <TextBlock x:Name="CleanBtnText" Text="🧹 ОЧИСТИТЬ" Foreground="White" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="CleanBtnText" Text="🧹 ОЧИСТИТЬ" Foreground="{StaticResource BgBody}" FontSize="14" FontWeight="SemiBold"/>
                                 </Button.Content>
                             </Button>
                         </Grid>
@@ -290,7 +290,7 @@
                         <!-- Копирайт -->
                         <TextBlock Grid.Row="3" Text="© 2026 Нейрокод | Neuralis (Dev_Ai Tech). Все права защищены." 
                                    HorizontalAlignment="Center" FontSize="11" Foreground="#8a94a6" 
-                                   Opacity="0.5" Margin="0,53,0,-16"/>
+                                   Margin="0,53,0,-16"/>
                     </Grid>
                 </Grid>
             </Grid>

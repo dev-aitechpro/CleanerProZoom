@@ -308,7 +308,7 @@ namespace CleanerProWPF
                 {
                     Text = $"📂 {task.Path}",
                     FontSize = 12,
-                    Foreground = new SolidColorBrush(Color.FromRgb(47, 107, 255)),
+                    Foreground = new SolidColorBrush(Color.FromRgb(107, 150, 255)),
                     Cursor = System.Windows.Input.Cursors.Hand
                 };
                 pathText.MouseLeftButtonDown += (s, e) => { e.Handled = true; OpenPath(task.Path); };
