@@ -105,8 +105,8 @@
 
                             <!-- Социальные сети -->
                             <WrapPanel>
-                                <Button Content="Telegram" Style="{StaticResource SocialButtonStyle}" Margin="0,0,6,6" Click="SocialButton_Click" Tag="https://t.me/dev_aitech"/>
-                                <Button Content="Поддержать" Style="{StaticResource SocialButtonStyle}" Margin="0,0,6,6" Click="SocialButton_Click" Tag="https://boosty.to/kpavels1997/donate"/>
+                                <Button Content="Telegram" Style="{StaticResource SocialButtonStyle}" Margin="0,0,8,8" Click="SocialButton_Click" Tag="https://t.me/dev_aitech"/>
+                                <Button Content="Поддержать" Style="{StaticResource SocialButtonStyle}" Margin="0,0,8,8" Click="SocialButton_Click" Tag="https://boosty.to/kpavels1997/donate"/>
                             </WrapPanel>
                         </StackPanel>
                     </ScrollViewer>
@@ -222,7 +222,7 @@
                                                     </Border>
                                                     <ControlTemplate.Triggers>
                                                         <Trigger Property="IsPressed" Value="True">
-                                                            <Setter TargetName="border" Property="Background" Value="#1e2a44"/>
+                                                            <Setter TargetName="border" Property="Background" Value="{StaticResource BgCard}"/>
                                                         </Trigger>
                                                     </ControlTemplate.Triggers>
                                                 </ControlTemplate>
@@ -274,7 +274,7 @@
                                                     </Border>
                                                     <ControlTemplate.Triggers>
                                                         <Trigger Property="IsPressed" Value="True">
-                                                            <Setter TargetName="border" Property="Background" Value="#2ab674"/>
+                                                            <Setter TargetName="border" Property="Background" Value="#219B5F"/>
                                                         </Trigger>
                                                     </ControlTemplate.Triggers>
                                                 </ControlTemplate>
