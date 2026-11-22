@@ -307,10 +307,9 @@ namespace CleanerProWPF
                 {
                     IsChecked = task.IsChecked,
                     Tag = task.Id,
+                    Style = (Style)FindResource("TaskCheckBox"),
                     Margin = new Thickness(0, 0, 6, 0),
-                    Padding = new Thickness(6, 3, 6, 3),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = Brushes.White
+                    VerticalAlignment = VerticalAlignment.Center
                 };
             checkBox.Checked += (s, e) => { task.IsChecked = true; UpdateSelectedCount(); UpdateTotalSize(); MarkFreeableSize(); };
             checkBox.Unchecked += (s, e) => { task.IsChecked = false; UpdateSelectedCount(); UpdateTotalSize(); MarkFreeableSize(); };

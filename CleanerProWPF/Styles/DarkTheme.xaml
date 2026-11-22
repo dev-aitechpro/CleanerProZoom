@@ -23,6 +23,44 @@
     <SolidColorBrush x:Key="AccentGreenHover" Color="{StaticResource AccentGreenHoverColor}"/>
     <SolidColorBrush x:Key="BorderColor" Color="{StaticResource BorderColorColor}"/>
 
+    <!-- Явный чекбокс для тёмной темы: отмеченный = синий квадрат с белой галкой -->
+    <Style x:Key="TaskCheckBox" TargetType="CheckBox">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Border x:Name="box"
+                            Width="22" Height="22"
+                            CornerRadius="6"
+                            Background="{StaticResource BgCard}"
+                            BorderBrush="{StaticResource BorderColor}"
+                            BorderThickness="1">
+                        <Path x:Name="check"
+                              Data="M 2,8 L 8,14 L 19,3"
+                              Stroke="White"
+                              StrokeThickness="2.5"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Stretch="None"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Visibility="Collapsed"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="box" Property="Background" Value="{StaticResource AccentBlue}"/>
+                            <Setter TargetName="check" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="box" Property="BorderBrush" Value="{StaticResource AccentBlue}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="box" Property="BorderBrush" Value="{StaticResource AccentBlue}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="TaskItemStyle" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource BgCard}"/>
         <Setter Property="CornerRadius" Value="12"/>
