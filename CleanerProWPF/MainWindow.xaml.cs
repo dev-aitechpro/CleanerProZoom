@@ -263,7 +263,9 @@ namespace CleanerProWPF
                 {
                     IsChecked = task.IsChecked,
                     Tag = task.Id,
-                    Margin = new Thickness(0, 0, 12, 0),
+                    Margin = new Thickness(0, 0, 6, 0),
+                    Padding = new Thickness(6, 3, 6, 3),
+                    Background = Brushes.Transparent,
                     VerticalAlignment = VerticalAlignment.Center,
                     Foreground = Brushes.White
                 };
@@ -309,7 +311,9 @@ namespace CleanerProWPF
                     Text = $"📂 {task.Path}",
                     FontSize = 12,
                     Foreground = new SolidColorBrush(Color.FromRgb(107, 150, 255)),
-                    Cursor = System.Windows.Input.Cursors.Hand
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    ToolTip = task.Path
                 };
                 pathText.MouseLeftButtonDown += (s, e) => { e.Handled = true; OpenPath(task.Path); };
                 infoStack.Children.Add(pathText);
