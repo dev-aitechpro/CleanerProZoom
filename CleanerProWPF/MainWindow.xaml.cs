@@ -353,7 +353,7 @@ namespace CleanerProWPF
 
                 var pathText = new TextBlock
                 {
-                    Text = $"📂 {task.Path}",
+                    Text = task.Path.StartsWith("cmd://") ? $"⚙️ {task.Path.Substring(5)}" : $"📂 {task.Path}",
                     FontSize = 12,
                     Foreground = new SolidColorBrush(Color.FromRgb(107, 150, 255)),
                     Cursor = System.Windows.Input.Cursors.Hand,
@@ -521,8 +521,14 @@ namespace CleanerProWPF
             {
                 scanResults.Clear();
                 scanErrors.Clear();
-                foreach (var task in tasks.Where(t => !t.IsReady))
+                var toScan = tasks.Where(t => !t.IsReady).ToList();
+                int scanned = 0;
+                foreach (var task in toScan)
                 {
+                    scanned++;
+                    int progress = scanned;
+                    Dispatcher.Invoke(() => { AnalyzeBtnText.Text = $"🔄 {progress} из {toScan.Count}..."; });
+
                     long size = 0;
                     bool scanFailed = false;
                     string resolvedPath = task.Path;
