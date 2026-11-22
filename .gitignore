@@ -42,3 +42,7 @@ Desktop.ini
 .vscode/
 .idea/
 _ReSharper*/
+
+# Installer build outputs
+installer/publish/
+installer/*.exe
