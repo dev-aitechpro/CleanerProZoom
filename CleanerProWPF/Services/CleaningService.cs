@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace CleanerProWPF.Services
 {
@@ -57,14 +58,22 @@ namespace CleanerProWPF.Services
 
         /// <summary>
         /// Очистка: удаление содержимого пути, рекурсивно; сама папка сохраняется.
+        /// permanent=true — насовсем (кэши); permanent=false — в корзину (Свои пути по умолчанию).
         /// Возвращает остаток и число неудалённых файлов.
         /// </summary>
-        public TaskCleanResult Clean(int taskId, string path)
+        public TaskCleanResult Clean(int taskId, string path, bool permanent = true)
         {
             var resolved = ResolvePath(path);
             if (!Directory.Exists(resolved))
                 return new TaskCleanResult { TaskId = taskId, Cleaned = false };
 
+            return permanent
+                ? CleanPermanent(taskId, resolved)
+                : CleanToRecycleBin(taskId, resolved);
+        }
+
+        private TaskCleanResult CleanPermanent(int taskId, string resolved)
+        {
             long remaining = 0;
             int failedFiles = 0;
             var files = Directory.GetFiles(resolved, "*", SearchOption.AllDirectories);
@@ -90,6 +99,145 @@ namespace CleanerProWPF.Services
                 RemainingBytes = remaining,
                 FailedFiles = failedFiles
             };
+        }
+
+        private TaskCleanResult CleanToRecycleBin(int taskId, string resolved)
+        {
+            long remaining = 0;
+            int failedFiles = 0;
+
+            foreach (var entry in Directory.GetFileSystemEntries(resolved))
+            {
+                var size = GetEntrySize(entry);
+                if (!SendToRecycleBin(entry))
+                {
+                    failedFiles++;
+                    remaining += size;
+                }
+            }
+
+            return new TaskCleanResult
+            {
+                TaskId = taskId,
+                Cleaned = true,
+                RemainingBytes = remaining,
+                FailedFiles = failedFiles
+            };
+        }
+
+        /// <summary>
+        /// Опасен ли путь для очистки: корень диска, каталог Windows, Program Files,
+        /// профиль пользователя и всё под ним. Не запрещает — предупреждает.
+        /// </summary>
+        public bool ClassifyDanger(string path)
+        {
+            var resolved = ResolvePath(path);
+            if (string.IsNullOrWhiteSpace(resolved))
+                return true;
+
+            try
+            {
+                var full = Path.GetFullPath(resolved.TrimEnd('"')).TrimEnd(Path.DirectorySeparatorChar);
+                if (string.IsNullOrEmpty(full))
+                    return true;
+
+                var root = Path.GetPathRoot(full);
+                if (!string.IsNullOrEmpty(root) && string.Equals(full.TrimEnd(Path.DirectorySeparatorChar), root.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
+                    return true;
+                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)))
+                    return true;
+                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)))
+                    return true;
+
+                // Известные личные папки и корень профиля; AppData (кэши) опасным не считается
+                var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (!string.IsNullOrEmpty(profile)
+                    && string.Equals(full, profile.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.Desktop)))
+                    return true;
+                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)))
+                    return true;
+                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.MyPictures)))
+                    return true;
+                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.MyMusic)))
+                    return true;
+                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)))
+                    return true;
+                if (IsUnder(full, Path.Combine(profile, "Downloads")))
+                    return true;
+
+                return false;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        private static bool IsUnder(string full, string root)
+        {
+            if (string.IsNullOrEmpty(root))
+                return false;
+            var rootUri = new Uri(EnsureTrailingSeparator(Path.GetFullPath(root)));
+            var candidateUri = new Uri(EnsureTrailingSeparator(full));
+            return rootUri.IsBaseOf(candidateUri);
+        }
+
+        private static long GetEntrySize(string entry)
+        {
+            try
+            {
+                var fi = new FileInfo(entry);
+                if (fi.Attributes.HasFlag(FileAttributes.Directory))
+                    return new DirectoryInfo(entry)
+                        .EnumerateFiles("*", SearchOption.AllDirectories)
+                        .Sum(f => { try { return f.Length; } catch { return 0L; } });
+                return fi.Length;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        // ---------- Отправка в корзину (shell32, без внешних зависимостей) ----------
+
+        private const uint FO_DELETE = 3;
+        private const ushort FOF_SILENT = 0x0004;
+        private const ushort FOF_NOCONFIRMATION = 0x0010;
+        private const ushort FOF_ALLOWUNDO = 0x0040;
+        private const ushort FOF_NOERRORUI = 0x0400;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct SHFILEOPSTRUCT
+        {
+            public IntPtr hwnd;
+            public uint wFunc;
+            public string pFrom;
+            public string pTo;
+            public ushort fFlags;
+            public bool fAnyOperationsAborted;
+            public IntPtr hNameMappings;
+            public string lpszProgressTitle;
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern int SHFileOperation(ref SHFILEOPSTRUCT lpFileOp);
+
+        private static bool SendToRecycleBin(string path)
+        {
+            var op = new SHFILEOPSTRUCT
+            {
+                hwnd = IntPtr.Zero,
+                wFunc = FO_DELETE,
+                pFrom = path + "\0",
+                fFlags = (ushort)(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI)
+            };
+            return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted;
         }
 
         /// <summary>

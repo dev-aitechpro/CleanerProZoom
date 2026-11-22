@@ -155,13 +155,23 @@
                             <StackPanel x:Name="TasksPanel" Margin="0,0,4,0"/>
                         </ScrollViewer>
 
-                        <!-- Информация о размере -->
-                        <Border Grid.Row="2" Background="#0a0e14" BorderBrush="#2a3346" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,12,0,12">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="💾" FontSize="16" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBlock x:Name="TotalSizeText" Text="Всего: 0 МБ" FontSize="12" Foreground="#8a94a6"/>
-                            </StackPanel>
-                        </Border>
+                        <!-- Свои пути + информация о размере -->
+                        <Grid Grid.Row="2" Margin="0,12,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="AddFolderBtn" Content="📁 Добавить папку" Click="AddFolderBtn_Click"
+                                    Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1"
+                                    Foreground="{StaticResource TextSecondary}" Padding="14,8" FontSize="12" Cursor="Hand"
+                                    VerticalAlignment="Center" Margin="0,0,12,0"/>
+                            <Border Grid.Column="1" Background="#0a0e14" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="💾" FontSize="16" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBlock x:Name="TotalSizeText" Text="Всего: 0 МБ" FontSize="12" Foreground="#8a94a6"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
 
                         <!-- Футер с кнопками -->
                         <Grid Grid.Row="3" Margin="0,0,0,0">

@@ -14,6 +14,9 @@ namespace CleanerProWPF
     public partial class MainWindow : Window
     {
         private readonly CleaningService _cleaning = new CleaningService();
+        private readonly SettingsStore _settingsStore = new SettingsStore();
+        private CleanerSettings _settings = new CleanerSettings();
+        private int _nextCustomId = 10;
         private List<TaskItem> tasks = new List<TaskItem>();
         private Dictionary<int, long> scanResults = new Dictionary<int, long>();
         private HashSet<int> scanErrors = new HashSet<int>();
@@ -138,7 +141,55 @@ namespace CleanerProWPF
                     Status = "Готово к очистке", IsChecked = true, IsReady = true }
             };
 
+            foreach (var t in tasks)
+                t.Permanent = true; // встроенные кэши удаляются насовсем
+
+            LoadCustomPaths();
             RenderTasks();
+        }
+
+        private void LoadCustomPaths()
+        {
+            _settings = _settingsStore.Load();
+            foreach (var custom in _settings.CustomPaths)
+            {
+                tasks.Add(new TaskItem
+                {
+                    Id = _nextCustomId++,
+                    Name = GetCustomName(custom.Path),
+                    Path = custom.Path,
+                    Description = "Свой путь для очистки",
+                    Icon = "📂",
+                    IconColor = "#14b8a6",
+                    Status = "ожидает анализа",
+                    IsChecked = true,
+                    IsCustom = true,
+                    Permanent = custom.Permanent
+                });
+            }
+        }
+
+        private static string GetCustomName(string path)
+        {
+            try
+            {
+                var full = Environment.ExpandEnvironmentVariables(path).TrimEnd('\\');
+                var name = Path.GetFileName(full);
+                return string.IsNullOrEmpty(name) ? path : name;
+            }
+            catch
+            {
+                return path;
+            }
+        }
+
+        private void SaveSettings()
+        {
+            _settings.CustomPaths = tasks
+                .Where(t => t.IsCustom)
+                .Select(t => new CustomPathSetting { Path = t.Path, Permanent = t.Permanent })
+                .ToList();
+            _settingsStore.Save(_settings);
         }
 
         private void RenderTasks()
@@ -223,6 +274,7 @@ namespace CleanerProWPF
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
                 var checkBox = new CheckBox
                 {
@@ -291,6 +343,19 @@ namespace CleanerProWPF
                     Margin = new Thickness(0, 2, 0, 0)
                 });
 
+                if (task.IsCustom)
+                {
+                    infoStack.Children.Add(new TextBlock
+                    {
+                        Text = "⛔ удаляется насовсем, без корзины",
+                        FontSize = 10,
+                        Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11)),
+                        Margin = new Thickness(0, 2, 0, 0),
+                        Visibility = task.Permanent ? Visibility.Visible : Visibility.Collapsed,
+                        Tag = $"PermMark_{task.Id}"
+                    });
+                }
+
                 Grid.SetColumn(infoStack, 2);
                 grid.Children.Add(infoStack);
 
@@ -304,7 +369,9 @@ namespace CleanerProWPF
 
                 var sizeText = new TextBlock
                 {
-                    Text = "0 МБ",
+                    Text = scanResults.TryGetValue(task.Id, out var knownSize)
+                        ? CleaningService.FormatSize(knownSize)
+                        : "0 МБ",
                     FontSize = 14,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = Brushes.White,
@@ -315,7 +382,7 @@ namespace CleanerProWPF
 
                 var statusText = new TextBlock
                 {
-                    Text = task.Status,
+                    Text = task.StatusView ?? task.Status,
                     FontSize = 11,
                     HorizontalAlignment = HorizontalAlignment.Right,
                     Tag = $"Status_{task.Id}"
@@ -325,6 +392,10 @@ namespace CleanerProWPF
                 {
                     statusText.Foreground = new SolidColorBrush(Color.FromRgb(42, 182, 116));
                     statusText.FontWeight = FontWeights.Medium;
+                }
+                else if (task.StatusColorView != null)
+                {
+                    statusText.Foreground = new SolidColorBrush(task.StatusColorView.Value);
                 }
                 else if (task.Status == "ожидает анализа")
                 {
@@ -351,6 +422,36 @@ namespace CleanerProWPF
                 arrow.MouseLeftButtonDown += (s, e) => { e.Handled = true; OpenPath(task.Path); };
                 Grid.SetColumn(arrow, 4);
                 grid.Children.Add(arrow);
+
+                if (task.IsCustom)
+                {
+                    var removeBtn = new Button
+                    {
+                        Content = "✕",
+                        Width = 26,
+                        Height = 26,
+                        Background = Brushes.Transparent,
+                        Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166)),
+                        BorderThickness = new Thickness(0),
+                        Cursor = System.Windows.Input.Cursors.Hand,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        FontSize = 12,
+                        Margin = new Thickness(4, 0, 0, 0)
+                    };
+                    removeBtn.Click += (s, e) => RemoveCustomTask(task);
+                    Grid.SetColumn(removeBtn, 5);
+                    grid.Children.Add(removeBtn);
+
+                    var menu = new ContextMenu();
+                    var toggleItem = new MenuItem
+                    {
+                        Header = "Удалять насовсем (без корзины)",
+                        IsChecked = task.Permanent
+                    };
+                    toggleItem.Click += (s, e) => TogglePermanent(task);
+                    menu.Items.Add(toggleItem);
+                    border.ContextMenu = menu;
+                }
 
                 border.Child = grid;
                 TasksPanel.Children.Add(border);
@@ -578,7 +679,7 @@ namespace CleanerProWPF
                 try
                 {
                     jobsPath = Path.Combine(Path.GetTempPath(), "cn-elevated-" + Guid.NewGuid().ToString("N") + ".json");
-                    var jobs = elevated.Select(t => new ElevatedCleanTask { Id = t.Id, Path = t.Path }).ToList();
+                    var jobs = elevated.Select(t => new ElevatedCleanTask { Id = t.Id, Path = t.Path, Permanent = t.Permanent }).ToList();
                     File.WriteAllText(jobsPath, System.Text.Json.JsonSerializer.Serialize(jobs));
 
                     var psi = new System.Diagnostics.ProcessStartInfo
@@ -617,7 +718,7 @@ namespace CleanerProWPF
                             continue;
                         }
 
-                        var outcome = _cleaning.Clean(task.Id, task.Path);
+                        var outcome = _cleaning.Clean(task.Id, task.Path, task.Permanent);
                         if (!outcome.Cleaned)
                             continue;
 
@@ -716,6 +817,13 @@ namespace CleanerProWPF
 
         private void SetTaskStatus(int taskId, string text, Color color)
         {
+            var task = tasks.FirstOrDefault(t => t.Id == taskId);
+            if (task != null)
+            {
+                task.StatusView = text;
+                task.StatusColorView = color;
+            }
+
             var statusText = FindStatusTextBlock(taskId);
             if (statusText != null)
             {
@@ -728,6 +836,104 @@ namespace CleanerProWPF
         {
             foreach (var task in tasksToMark)
                 SetTaskStatus(task.Id, "требуются права администратора", Color.FromRgb(245, 158, 11));
+        }
+
+        // ---------- Свои пути ----------
+
+        private void AddFolderBtn_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFolderDialog
+            {
+                Title = "Выберите папку для очистки"
+            };
+            if (dialog.ShowDialog(this) != true)
+                return;
+
+            var folder = dialog.FolderName;
+            if (tasks.Any(t => string.Equals(Environment.ExpandEnvironmentVariables(t.Path), folder, StringComparison.OrdinalIgnoreCase)))
+            {
+                MessageBox.Show("Эта папка уже есть в списке.", "Информация",
+                              MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (_cleaning.ClassifyDanger(folder))
+            {
+                var dangerConfirm = MessageBox.Show(
+                    "⚠️ ВНИМАНИЕ: выбранный путь — системный или личный.\n" +
+                    "Очистка может удалить важные файлы или нарушить работу Windows.\n\n" +
+                    $"Путь: {folder}\n\n" +
+                    "Добавить этот путь в список очистки?",
+                    "Опасный путь", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (dangerConfirm != MessageBoxResult.Yes)
+                    return;
+            }
+
+            var permanent = MessageBox.Show(
+                "Удалять содержимое этой папки насовсем, без корзины?\n\n" +
+                "Да — насовсем (восстановить нельзя)\n" +
+                "Нет — в корзину (восстановимо)",
+                "Способ удаления", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+                == MessageBoxResult.Yes;
+
+            var task = new TaskItem
+            {
+                Id = _nextCustomId++,
+                Name = GetCustomName(folder),
+                Path = folder,
+                Description = "Свой путь для очистки",
+                Icon = "📂",
+                IconColor = "#14b8a6",
+                Status = "ожидает анализа",
+                IsChecked = true,
+                IsCustom = true,
+                Permanent = permanent
+            };
+            tasks.Add(task);
+            _settings.CustomPaths.Add(new CustomPathSetting { Path = folder, Permanent = permanent });
+            _settingsStore.Save(_settings);
+            RenderTasks();
+            UpdateSelectedCount();
+        }
+
+        private void RemoveCustomTask(TaskItem task)
+        {
+            var confirm = MessageBox.Show(
+                $"Убрать «{task.Name}» из списка очистки?\n\nСами файлы папки удалены не будут.",
+                "Убрать свой путь", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            if (confirm != MessageBoxResult.Yes)
+                return;
+
+            tasks.Remove(task);
+            SaveSettings();
+            RenderTasks();
+            UpdateSelectedCount();
+            UpdateTotalSize();
+        }
+
+        private void TogglePermanent(TaskItem task)
+        {
+            task.Permanent = !task.Permanent;
+            SaveSettings();
+
+            var marker = FindPermMarker(task.Id);
+            if (marker != null)
+                marker.Visibility = task.Permanent ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private TextBlock FindPermMarker(int taskId)
+        {
+            foreach (var child in TasksPanel.Children)
+            {
+                if (child is Border border && border.Tag is int id && id == taskId && border.Child is Grid grid
+                    && grid.Children.Count > 2 && grid.Children[2] is StackPanel info)
+                {
+                    foreach (var el in info.Children)
+                        if (el is TextBlock tb && Equals(tb.Tag, $"PermMark_{taskId}"))
+                            return tb;
+                }
+            }
+            return null;
         }
 
         private void Window_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -759,5 +965,9 @@ namespace CleanerProWPF
         public string Size { get; set; } = "0 МБ";
         public bool IsChecked { get; set; }
         public bool IsReady { get; set; }
+        public bool IsCustom { get; set; }
+        public bool Permanent { get; set; }
+        public string StatusView { get; set; }
+        public System.Windows.Media.Color? StatusColorView { get; set; }
     }
 }
