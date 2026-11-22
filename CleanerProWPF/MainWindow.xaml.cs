@@ -229,10 +229,28 @@ namespace CleanerProWPF
                 {
                     Style = (Style)FindResource("TaskItemStyle"),
                     Tag = task.Id,
+                    Focusable = true,
                     RenderTransformOrigin = new Point(0.5, 0.5),
                     RenderTransform = new ScaleTransform(1, 1)
                 };
+                System.Windows.Automation.AutomationProperties.SetName(border, $"{task.Name}. {task.Description}");
                 border.MouseLeftButtonDown += (s, e) => OpenPath(task.Path);
+                border.PreviewKeyDown += (s, e) =>
+                {
+                    if (e.Key == System.Windows.Input.Key.Enter || e.Key == System.Windows.Input.Key.Space)
+                    {
+                        OpenPath(task.Path);
+                        e.Handled = true;
+                    }
+                };
+                border.GotKeyboardFocus += (s, e) =>
+                {
+                    border.BorderBrush = new SolidColorBrush(Color.FromRgb(47, 107, 255));
+                };
+                border.LostKeyboardFocus += (s, e) =>
+                {
+                    border.ClearValue(Border.BorderBrushProperty);
+                };
 
                 // Анимация для строк задач
                 border.MouseEnter += (s, e) =>
