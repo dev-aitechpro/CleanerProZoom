@@ -464,6 +464,7 @@ namespace CleanerProWPF
         private async void AnalyzeBtn_Click(object sender, RoutedEventArgs e)
         {
             AnalyzeBtn.IsEnabled = false;
+            CleanBtn.IsEnabled = false;
             AnalyzeBtnText.Text = "🔄 Сканирование...";
 
             await System.Threading.Tasks.Task.Run(() =>
@@ -540,6 +541,7 @@ namespace CleanerProWPF
 
                 AnalyzeBtnText.Text = "🔍 АНАЛИЗ";
                 AnalyzeBtn.IsEnabled = true;
+                CleanBtn.IsEnabled = true;
 
                 MessageBox.Show($"✅ Анализ завершён!\nНайдено {totalSize:F1} МБ для очистки",
                                "Результат анализа", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -631,6 +633,7 @@ namespace CleanerProWPF
                 return;
 
             CleanBtn.IsEnabled = false;
+            AnalyzeBtn.IsEnabled = false;
             CleanBtnText.Text = "🧹 Очистка...";
 
             await System.Threading.Tasks.Task.Run(() =>
@@ -695,6 +698,7 @@ namespace CleanerProWPF
 
             CleanBtnText.Text = "🧹 ОЧИСТИТЬ";
             CleanBtn.IsEnabled = true;
+            AnalyzeBtn.IsEnabled = true;
 
             MessageBox.Show("✅ Очистка завершена!", "Готово", MessageBoxButton.OK, MessageBoxImage.Information);
         }
