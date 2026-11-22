@@ -120,6 +120,7 @@
                             <RowDefinition Height="*"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
                         <!-- Заголовок -->
@@ -289,9 +290,9 @@
                         </Grid>
 
                         <!-- Копирайт -->
-                        <TextBlock Grid.Row="3" Text="© 2026 Нейрокод | Neuralis (Dev_Ai Tech). Все права защищены." 
+                        <TextBlock Grid.Row="4" Text="© 2026 Нейрокод | Neuralis (Dev_Ai Tech). Все права защищены." 
                                    HorizontalAlignment="Center" FontSize="11" Foreground="#8a94a6" 
-                                   Margin="0,53,0,-16"/>
+                                   Margin="0,10,0,0"/>
                     </Grid>
                 </Grid>
             </Grid>
