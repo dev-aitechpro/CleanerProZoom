@@ -61,8 +61,16 @@ namespace CleanerProWPF.Services
 
         public void Save(CleanerSettings settings)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_filePath));
-            File.WriteAllText(_filePath, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_filePath));
+                File.WriteAllText(_filePath, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch
+            {
+                // Настройки не критичны для работы: залоченный/недоступный файл не должен ронять приложение.
+                System.Diagnostics.Debug.WriteLine("Не удалось сохранить настройки");
+            }
         }
     }
 }

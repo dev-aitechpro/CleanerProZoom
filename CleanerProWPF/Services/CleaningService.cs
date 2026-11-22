@@ -92,6 +92,19 @@ namespace CleanerProWPF.Services
                 }
             }
 
+            // Симметрично режиму корзины: пустые подпапки тоже убираются, корень остаётся.
+            foreach (var subDir in Directory.GetDirectories(resolved))
+            {
+                try
+                {
+                    Directory.Delete(subDir, true);
+                }
+                catch
+                {
+                    failedFiles++;
+                }
+            }
+
             return new TaskCleanResult
             {
                 TaskId = taskId,
@@ -127,7 +140,8 @@ namespace CleanerProWPF.Services
 
         /// <summary>
         /// Опасен ли путь для очистки: корень диска, каталог Windows, Program Files,
-        /// профиль пользователя и всё под ним. Не запрещает — предупреждает.
+        /// корень профиля пользователя и известные личные папки (Документы, Рабочий стол и т.п.).
+        /// AppData (кэши) опасным не считается. Не запрещает — предупреждает.
         /// </summary>
         public bool ClassifyDanger(string path)
         {
@@ -157,16 +171,21 @@ namespace CleanerProWPF.Services
                 if (!string.IsNullOrEmpty(profile)
                     && string.Equals(full, profile.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
                     return true;
-                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.Desktop)))
-                    return true;
-                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)))
-                    return true;
-                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.MyPictures)))
-                    return true;
-                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.MyMusic)))
-                    return true;
-                if (IsUnder(full, Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)))
-                    return true;
+
+                var personalFolders = new[]
+                {
+                    Environment.SpecialFolder.Desktop,
+                    Environment.SpecialFolder.MyDocuments,
+                    Environment.SpecialFolder.MyPictures,
+                    Environment.SpecialFolder.MyMusic,
+                    Environment.SpecialFolder.MyVideos,
+                };
+                foreach (var folder in personalFolders)
+                {
+                    if (IsUnder(full, Environment.GetFolderPath(folder)))
+                        return true;
+                }
+
                 if (IsUnder(full, Path.Combine(profile, "Downloads")))
                     return true;
 
@@ -258,12 +277,7 @@ namespace CleanerProWPF.Services
                 if (string.IsNullOrEmpty(systemRoot))
                     return false;
 
-                var fullCandidate = Path.GetFullPath(resolved.TrimEnd('"'));
-                var fullRoot = Path.GetFullPath(systemRoot);
-
-                var candidateUri = new Uri(EnsureTrailingSeparator(fullCandidate));
-                var rootUri = new Uri(EnsureTrailingSeparator(fullRoot));
-                return rootUri.IsBaseOf(candidateUri);
+                return IsUnder(Path.GetFullPath(resolved.TrimEnd('"')), systemRoot);
             }
             catch
             {

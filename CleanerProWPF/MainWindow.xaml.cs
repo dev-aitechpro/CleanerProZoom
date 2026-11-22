@@ -16,6 +16,7 @@ namespace CleanerProWPF
         private readonly CleaningService _cleaning = new CleaningService();
         private readonly SettingsStore _settingsStore = new SettingsStore();
         private CleanerSettings _settings = new CleanerSettings();
+        // Идентификаторы 1–9 заняты встроенными задачами; свои пути продолжают нумерацию с 10
         private int _nextCustomId = 10;
         private List<TaskItem> tasks = new List<TaskItem>();
         private Dictionary<int, long> scanResults = new Dictionary<int, long>();
@@ -152,21 +153,24 @@ namespace CleanerProWPF
         {
             _settings = _settingsStore.Load();
             foreach (var custom in _settings.CustomPaths)
+                tasks.Add(CreateCustomTask(custom.Path, custom.Permanent));
+        }
+
+        private TaskItem CreateCustomTask(string folder, bool permanent)
+        {
+            return new TaskItem
             {
-                tasks.Add(new TaskItem
-                {
-                    Id = _nextCustomId++,
-                    Name = GetCustomName(custom.Path),
-                    Path = custom.Path,
-                    Description = "Свой путь для очистки",
-                    Icon = "📂",
-                    IconColor = "#14b8a6",
-                    Status = "ожидает анализа",
-                    IsChecked = true,
-                    IsCustom = true,
-                    Permanent = custom.Permanent
-                });
-            }
+                Id = _nextCustomId++,
+                Name = GetCustomName(folder),
+                Path = folder,
+                Description = "Свой путь для очистки",
+                Icon = "📂",
+                IconColor = "#14b8a6",
+                Status = "ожидает анализа",
+                IsChecked = true,
+                IsCustom = true,
+                Permanent = permanent
+            };
         }
 
         private static string GetCustomName(string path)
@@ -863,34 +867,16 @@ namespace CleanerProWPF
                     "⚠️ ВНИМАНИЕ: выбранный путь — системный или личный.\n" +
                     "Очистка может удалить важные файлы или нарушить работу Windows.\n\n" +
                     $"Путь: {folder}\n\n" +
-                    "Добавить этот путь в список очистки?",
+                    "Добавить этот путь в список очистки?\n" +
+                    "По умолчанию содержимое будет удаляться в корзину (переключается в меню строки).",
                     "Опасный путь", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
                 if (dangerConfirm != MessageBoxResult.Yes)
                     return;
             }
 
-            var permanent = MessageBox.Show(
-                "Удалять содержимое этой папки насовсем, без корзины?\n\n" +
-                "Да — насовсем (восстановить нельзя)\n" +
-                "Нет — в корзину (восстановимо)",
-                "Способ удаления", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
-                == MessageBoxResult.Yes;
-
-            var task = new TaskItem
-            {
-                Id = _nextCustomId++,
-                Name = GetCustomName(folder),
-                Path = folder,
-                Description = "Свой путь для очистки",
-                Icon = "📂",
-                IconColor = "#14b8a6",
-                Status = "ожидает анализа",
-                IsChecked = true,
-                IsCustom = true,
-                Permanent = permanent
-            };
+            var task = CreateCustomTask(folder, permanent: false);
             tasks.Add(task);
-            _settings.CustomPaths.Add(new CustomPathSetting { Path = folder, Permanent = permanent });
+            _settings.CustomPaths.Add(new CustomPathSetting { Path = folder, Permanent = false });
             _settingsStore.Save(_settings);
             RenderTasks();
             UpdateSelectedCount();

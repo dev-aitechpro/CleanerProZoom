@@ -8,6 +8,7 @@ namespace CleanerProWPF.Services
     {
         public int Id { get; set; }
         public string Path { get; set; } = "";
+        public bool Permanent { get; set; } = true;
     }
 
     /// <summary>
@@ -31,7 +32,7 @@ namespace CleanerProWPF.Services
 
             foreach (var job in jobs)
             {
-                results.Add(service.Clean(job.Id, job.Path));
+                results.Add(service.Clean(job.Id, job.Path, job.Permanent));
             }
 
             File.WriteAllText(jobsPath + ResultsSuffix, JsonSerializer.Serialize(results));

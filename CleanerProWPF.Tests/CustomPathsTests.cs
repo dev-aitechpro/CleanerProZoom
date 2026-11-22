@@ -34,7 +34,7 @@ namespace CleanerProWPF.Tests
         public void ClassifyDanger_DriveRoot_Dangerous()
         {
             Assert.True(_service.ClassifyDanger("C:\\"));
-            Assert.True(_service.ClassifyDanger("C:\\"));
+            Assert.True(_service.ClassifyDanger("D:\\"), "корень любого диска опасен, даже несуществующий");
         }
 
         [Fact]
