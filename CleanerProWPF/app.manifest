@@ -2,7 +2,7 @@
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
 
 	<!-- Информация о сборке (можно оставить как есть) -->
-	<assemblyIdentity version="1.0.0.0" name="CleanerProWPF" />
+	<assemblyIdentity version="1.1.0.0" name="CleanerNeurocode" />
 
 	<!-- Совместимость с Windows -->
 	<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">

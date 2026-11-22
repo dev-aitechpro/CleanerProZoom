@@ -5,6 +5,14 @@
 		<TargetFramework>net8.0-windows</TargetFramework>
 		<UseWPF>true</UseWPF>
 		<Nullable>disable</Nullable>
+		<AssemblyName>CleanerNeurocode</AssemblyName>
+		<RootNamespace>CleanerProWPF</RootNamespace>
+		<Version>1.1.0</Version>
+		<FileVersion>1.1.0</FileVersion>
+		<InformationalVersion>1.1.0</InformationalVersion>
+		<Product>Cleaner Neurocode</Product>
+		<Company>Нейрокод | Neuralis (Dev_Ai Tech)</Company>
+		<AssemblyTitle>Cleaner Neurocode</AssemblyTitle>
 		<ApplicationIcon>Resources\icon.ico</ApplicationIcon>
 		<ApplicationManifest>app.manifest</ApplicationManifest>
 	</PropertyGroup>
