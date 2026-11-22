@@ -14,6 +14,13 @@
 		</application>
 	</compatibility>
 
+	<!-- DPI: масштабирование на каждый монитор (wpf-47) -->
+	<application xmlns="urn:schemas-microsoft-com:asm.v3">
+		<windowsSettings>
+			<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+		</windowsSettings>
+	</application>
+
 	<!-- Запрос прав администратора -->
 	<trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
 		<security>
