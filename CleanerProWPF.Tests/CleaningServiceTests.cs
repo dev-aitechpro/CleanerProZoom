@@ -129,12 +129,13 @@ namespace CleanerProWPF.Tests
         private const long GB = 1024L * 1024 * 1024;
 
         [Theory]
-        [InlineData(1L * GB, 256L * GB, "Критично!", "#ef4444")]
-        [InlineData(4L * GB, 1024L * GB, "Критично!", "#ef4444")]
-        [InlineData(10L * GB, 256L * GB, "Требуется внимание", "#f59e0b")]
-        [InlineData(19L * GB, 256L * GB, "Требуется внимание", "#f59e0b")]
-        [InlineData(25L * GB, 256L * GB, "Хорошо", "#2ab674")]   // занято > 85%
-        [InlineData(100L * GB, 500L * GB, "Отлично", "#2ab674")] // занято 80%
+        [InlineData(1L * GB, 256L * GB, "Критично!", "#ef4444")]           // < 2 ГБ
+        [InlineData(2L * GB, 256L * GB, "Критично!", "#ef4444")]           // ровно 2 ГБ: 0.8% < 5%
+        [InlineData(3L * GB, 100L * GB, "Критично!", "#ef4444")]           // 3% < 5%
+        [InlineData(5L * GB, 50L * GB, "Требуется внимание", "#f59e0b")]   // 10%, но < 10 ГБ
+        [InlineData(9L * GB, 100L * GB, "Требуется внимание", "#f59e0b")]
+        [InlineData(10L * GB, 100L * GB, "Отлично", "#2ab674")]            // ровно 10 ГБ
+        [InlineData(50L * GB, 256L * GB, "Отлично", "#2ab674")]
         public void ComputeSystemStatus_ThresholdTable(long freeBytes, long totalBytes, string expectedText, string expectedColor)
         {
             var status = _service.ComputeSystemStatus(freeBytes, totalBytes);

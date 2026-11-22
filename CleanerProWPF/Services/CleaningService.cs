@@ -318,22 +318,22 @@ namespace CleanerProWPF.Services
             if (metrics == null)
                 return new SystemStatusInfo
                 {
-                    StatusText = "Отлично",
-                    StatusColor = "#2ab674",
-                    StatusIcon = "🛡️",
-                    Details = "Система чиста и оптимизирована"
+                    StatusText = "Не удалось определить",
+                    StatusColor = "#f59e0b",
+                    StatusIcon = "🔶",
+                    Details = "Не удалось получить данные о системном диске"
                 };
 
             return ComputeSystemStatus(metrics.Value.FreeBytes, metrics.Value.TotalBytes);
         }
 
-        // Пороги и цвета — паритет с текущим поведением; пересматриваются в тикете 05.
+        // Честные пороги: Критично — меньше 2 ГБ или меньше 5% свободного;
+        // Требуется внимание — меньше 10 ГБ; иначе зелёный (спека v1.1, тикет 05).
         public SystemStatusInfo ComputeSystemStatus(long freeBytes, long totalBytes)
         {
             var freePercent = totalBytes > 0 ? (double)freeBytes / totalBytes * 100 : 0;
-            var usedPercent = totalBytes > 0 ? 100 - freePercent : 0;
 
-            if (freeBytes < 5L * 1024 * 1024 * 1024)
+            if (totalBytes <= 0 || freeBytes < 2L * 1024 * 1024 * 1024 || freePercent < 5)
             {
                 return new SystemStatusInfo
                 {
@@ -344,24 +344,13 @@ namespace CleanerProWPF.Services
                 };
             }
 
-            if (freeBytes < 20L * 1024 * 1024 * 1024)
+            if (freeBytes < 10L * 1024 * 1024 * 1024)
             {
                 return new SystemStatusInfo
                 {
                     StatusText = "Требуется внимание",
                     StatusColor = "#f59e0b",
                     StatusIcon = "🔶",
-                    Details = DetailsFor(freeBytes, totalBytes, freePercent)
-                };
-            }
-
-            if (usedPercent > 85)
-            {
-                return new SystemStatusInfo
-                {
-                    StatusText = "Хорошо",
-                    StatusColor = "#2ab674",
-                    StatusIcon = "✅",
                     Details = DetailsFor(freeBytes, totalBytes, freePercent)
                 };
             }

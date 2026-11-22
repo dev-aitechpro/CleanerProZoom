@@ -21,6 +21,7 @@ namespace CleanerProWPF
         private List<TaskItem> tasks = new List<TaskItem>();
         private Dictionary<int, long> scanResults = new Dictionary<int, long>();
         private HashSet<int> scanErrors = new HashSet<int>();
+        private string _freeableLine;
 
         public MainWindow()
         {
@@ -75,6 +76,28 @@ namespace CleanerProWPF
                         Foreground = (Brush)FindResource("TextSecondary")
                     };
                     statusBox.Children.Add(detailsBlock);
+
+                    if (!string.IsNullOrEmpty(_freeableLine))
+                    {
+                        statusBox.Children.Add(new TextBlock
+                        {
+                            Text = _freeableLine,
+                            FontSize = 11,
+                            Foreground = new SolidColorBrush(Color.FromRgb(107, 150, 255)),
+                            Margin = new Thickness(0, 4, 0, 0)
+                        });
+                    }
+
+                    if (_settings.LastCleanUtc != null)
+                    {
+                        statusBox.Children.Add(new TextBlock
+                        {
+                            Text = "Последняя очистка: " + _settings.LastCleanUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm"),
+                            FontSize = 11,
+                            Foreground = (Brush)FindResource("TextSecondary"),
+                            Margin = new Thickness(0, 2, 0, 0)
+                        });
+                    }
                 }
             }
             catch (Exception ex)
@@ -596,6 +619,8 @@ namespace CleanerProWPF
 
                 var totalBytes = scanResults.Values.Sum();
                 UpdateTotalSize();
+                _freeableLine = $"Можно освободить: {CleaningService.FormatSize(totalBytes)}";
+                UpdateSystemStatus();
 
                 AnalyzeBtnText.Text = "🔍 АНАЛИЗ";
                 AnalyzeBtn.IsEnabled = true;
@@ -794,6 +819,11 @@ namespace CleanerProWPF
             CleanBtnText.Text = "🧹 ОЧИСТИТЬ";
             CleanBtn.IsEnabled = true;
             AnalyzeBtn.IsEnabled = true;
+
+            _freeableLine = $"Можно освободить: {CleaningService.FormatSize(scanResults.Values.Sum())}";
+            _settings.LastCleanUtc = DateTime.UtcNow;
+            SaveSettings();
+            UpdateSystemStatus();
 
             var summary = elevationAccepted
                 ? "✅ Очистка завершена!"
