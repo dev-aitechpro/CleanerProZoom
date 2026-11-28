@@ -35,6 +35,11 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "Russian"
 
 Section "Install"
+  ; Закрыть запущенный экземпляр, иначе залоченные файлы не перезапишутся
+  DetailPrint "Закрываю запущенный Cleaner Neurocode, если он работает..."
+  ExecWait 'taskkill /IM "${EXE_NAME}" /F'
+  Sleep 300
+
   SetOutPath "$INSTDIR"
   File /r "publish\*.*"
 
@@ -55,6 +60,9 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
+  ExecWait 'taskkill /IM "${EXE_NAME}" /F'
+  Sleep 300
+
   Delete "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk"
   RMDir "$SMPROGRAMS\${PRODUCT_NAME}"
   Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
