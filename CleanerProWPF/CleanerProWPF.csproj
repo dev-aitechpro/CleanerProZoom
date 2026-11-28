@@ -11,7 +11,7 @@
 		<FileVersion>1.1.0</FileVersion>
 		<InformationalVersion>1.1.0</InformationalVersion>
 		<Product>Cleaner Neurocode</Product>
-		<Company>Нейрокод | Neuralis (Dev_Ai Tech)</Company>
+		<Company>Нейрокод (Dev_Ai Tech)</Company>
 		<AssemblyTitle>Cleaner Neurocode</AssemblyTitle>
 		<ApplicationIcon>Resources\icon.ico</ApplicationIcon>
 		<ApplicationManifest>app.manifest</ApplicationManifest>

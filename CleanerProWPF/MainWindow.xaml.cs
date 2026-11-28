@@ -6,7 +6,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using CleanerProWPF.Services;
 
 namespace CleanerProWPF
@@ -228,9 +229,7 @@ namespace CleanerProWPF
                 {
                     Style = (Style)FindResource("TaskItemStyle"),
                     Tag = task.Id,
-                    Focusable = true,
-                    RenderTransformOrigin = new Point(0.5, 0.5),
-                    RenderTransform = new ScaleTransform(1, 1)
+                    Focusable = true
                 };
                 System.Windows.Automation.AutomationProperties.SetName(border, $"{task.Name}. {task.Description}");
                 border.MouseLeftButtonDown += (s, e) => OpenPath(task.Path);
@@ -249,50 +248,6 @@ namespace CleanerProWPF
                 border.LostKeyboardFocus += (s, e) =>
                 {
                     border.ClearValue(Border.BorderBrushProperty);
-                };
-
-                // Анимация для строк задач
-                border.MouseEnter += (s, e) =>
-                {
-                    var scaleTransform = border.RenderTransform as ScaleTransform;
-                    if (scaleTransform != null)
-                    {
-                        if (SystemParameters.ClientAreaAnimation)
-                        {
-                            var animX = new DoubleAnimation(1.01, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
-                            var animY = new DoubleAnimation(1.01, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
-                            scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, animX);
-                            scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, animY);
-                        }
-                        else
-                        {
-                            scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-                            scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-                            scaleTransform.ScaleX = 1.01;
-                            scaleTransform.ScaleY = 1.01;
-                        }
-                    }
-                };
-                border.MouseLeave += (s, e) =>
-                {
-                    var scaleTransform = border.RenderTransform as ScaleTransform;
-                    if (scaleTransform != null)
-                    {
-                        if (SystemParameters.ClientAreaAnimation)
-                        {
-                            var animX = new DoubleAnimation(1, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
-                            var animY = new DoubleAnimation(1, TimeSpan.FromSeconds(0.12)) { DecelerationRatio = 0.7 };
-                            scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, animX);
-                            scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, animY);
-                        }
-                        else
-                        {
-                            scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-                            scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-                            scaleTransform.ScaleX = 1;
-                            scaleTransform.ScaleY = 1;
-                        }
-                    }
                 };
 
                 var grid = new Grid();
@@ -973,10 +928,9 @@ namespace CleanerProWPF
             return null;
         }
 
-        private void Window_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        private void MaximizeWindow_Click(object sender, RoutedEventArgs e)
         {
-            if (e.ButtonState == System.Windows.Input.MouseButtonState.Pressed)
-                this.DragMove();
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         }
 
         private void MinimizeWindow_Click(object sender, RoutedEventArgs e)
@@ -988,6 +942,69 @@ namespace CleanerProWPF
         {
             this.Close();
         }
+
+        // ---------- Максимизация без выхода за панель задач (WindowStyle=None + WindowChrome) ----------
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            (PresentationSource.FromVisual(this) as HwndSource)?.AddHook(WndProc);
+        }
+
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            const int WM_GETMINMAXINFO = 0x0024;
+            if (msg == WM_GETMINMAXINFO)
+            {
+                var mmi = Marshal.PtrToStructure<MINMAXINFO>(lParam);
+                var work = SystemParameters.WorkArea;
+                double scale = GetDpiForWindow(hwnd) / 96.0;
+
+                mmi.ptMaxSize.X = (int)(work.Width * scale);
+                mmi.ptMaxSize.Y = (int)(work.Height * scale);
+                mmi.ptMaxPosition.X = (int)(work.Left * scale);
+                mmi.ptMaxPosition.Y = (int)(work.Top * scale);
+
+                Marshal.StructureToPtr(mmi, lParam, true);
+                handled = true;
+            }
+            return IntPtr.Zero;
+        }
+
+        private void Window_StateChanged(object sender, EventArgs e)
+        {
+            // В развёрнутом виде убираем скругления и отступы — контент к краям экрана
+            if (WindowState == WindowState.Maximized)
+            {
+                RootBorder.CornerRadius = new CornerRadius(0);
+                TitleBarBorder.CornerRadius = new CornerRadius(0);
+            }
+            else
+            {
+                RootBorder.CornerRadius = new CornerRadius(20);
+                TitleBarBorder.CornerRadius = new CornerRadius(20, 20, 0, 0);
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MINMAXINFO
+        {
+            public POINT ptReserved;
+            public POINT ptMaxSize;
+            public POINT ptMaxPosition;
+            public POINT ptMinTrackSize;
+            public POINT ptMaxTrackSize;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
     }
 
     public class TaskItem

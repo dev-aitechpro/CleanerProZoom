@@ -44,7 +44,7 @@ title Cleaner Neurocode
 color 0A
 echo ============================================================
 echo   Cleaner Neurocode v${version}
-echo   Author: Neyrokod | Neuralis (Dev_Ai Tech)
+echo   Author: Neyrokod (Dev_Ai Tech)
 echo ============================================================
 echo.
 echo Starting program...
@@ -55,7 +55,7 @@ start "" "%~dp0CleanerNeurocode.exe"
 Cleaner Neurocode v${version} Portable
 ======================================
 Version: ${version}
-Author: Neyrokod | Neuralis (Dev_Ai Tech)
+Author: Neyrokod (Dev_Ai Tech)
 Build Date: $(Get-Date -Format 'dd.MM.yyyy HH:mm')
 Runtime: .NET 8.0 встроен (self-contained) — установка и докачки не требуются
 
@@ -67,7 +67,7 @@ CONTACTS:
 - Telegram: https://t.me/dev_aitech
 - GitHub: https://github.com/dev-aitechpro/CleanerProZoom
 
-(c) 2026 Neyrokod | Neuralis (Dev_Ai Tech)
+(c) 2026 Neyrokod (Dev_Ai Tech)
 "@ | Out-File -FilePath "$portableDir\version.txt" -Encoding UTF8
 
 Write-Host "Creating ZIP archive..." -ForegroundColor Yellow

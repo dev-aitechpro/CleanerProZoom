@@ -7,7 +7,7 @@
 !ifndef PRODUCT_VERSION
   !error "PRODUCT_VERSION не задан — запускайте через build-installer.ps1 (версия из csproj)"
 !endif
-!define PRODUCT_PUBLISHER "Нейрокод | Neuralis (Dev_Ai Tech)"
+!define PRODUCT_PUBLISHER "Нейрокод (Dev_Ai Tech)"
 !define EXE_NAME "CleanerNeurocode.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\CleanerNeurocode"
 
