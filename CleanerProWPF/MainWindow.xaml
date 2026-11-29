@@ -514,7 +514,17 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <TextBlock x:Name="LeftoverKeysHeader" Text="Ключи реестра:" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,10,0,2"/>
+                                <Grid x:Name="LeftoverKeysHeader" Margin="0,10,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Ключи реестра:" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                    <Button Grid.Column="1" Content="Удалить ключи реестра" Click="LeftoverDeleteKeys_Click"
+                                            Background="{DynamicResource BgPanel}" Foreground="{DynamicResource TextPrimary}"
+                                            BorderBrush="{DynamicResource BorderColor}" BorderThickness="1"
+                                            Padding="8,3" FontSize="11" Cursor="Hand"/>
+                                </Grid>
                                 <ItemsControl x:Name="LeftoverKeys" MaxHeight="140">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>

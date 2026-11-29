@@ -1407,6 +1407,32 @@ namespace CleanerProWPF
                           MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
+        // ---------- Удаление ключей реестра-остатков (v1.5 тикет 05) ----------
+
+        private async void LeftoverDeleteKeys_Click(object sender, RoutedEventArgs e)
+        {
+            if (_leftoverProgram == null || _leftoverReport == null || _leftoverReport.RegistryKeys.Count == 0)
+                return;
+
+            var confirm = MessageBox.Show(
+                $"Удалить ключи реестра программы «{_leftoverProgram.Name}»?\n\n" +
+                "Ключи HKCU удалятся сразу; для ключей HKLM потребуется подтверждение прав администратора.",
+                "Удаление ключей реестра", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (confirm != MessageBoxResult.Yes)
+                return;
+
+            var keys = _leftoverReport.RegistryKeys.Select(k => k.Path).ToList();
+            var remaining = await System.Threading.Tasks.Task.Run(() => _uninstallService.DeleteRegistryKeys(keys));
+
+            await ShowLeftovers(_leftoverProgram); // перескан — фактический итог
+
+            MessageBox.Show(remaining.Count == 0
+                    ? "✅ Ключи реестра удалены."
+                    : $"⚠️ Не удалось удалить ключи:\n{string.Join("\n", remaining)}",
+                "Удаление ключей реестра", MessageBoxButton.OK,
+                remaining.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+
         /// <summary>Dry-run «Показать, что будет удалено» для папки остатка (механика v1.2).</summary>
         private async void LeftoverPreview_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {

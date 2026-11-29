@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 
 namespace CleanerProWPF.Services
 {
@@ -247,6 +248,96 @@ namespace CleanerProWPF.Services
         internal static string NormalizeName(string name)
         {
             return (name ?? "").Trim().ToLowerInvariant();
+        }
+
+        // ---------- Удаление ключей реестра-остатков (v1.5 тикет 05) ----------
+
+        /// <summary>Публичная проверка существования ключа (UI и тесты).</summary>
+        public bool RegistryKeyExistsPublic(string fullKeyPath)
+        {
+            return RegistryKeyExists(fullKeyPath);
+        }
+
+        /// <summary>
+        /// Удаление ключей реестра-остатков: HKCU — правами пользователя; HKLM — через
+        /// повышенный воркер (ADR-0002). Отсутствующий ключ — не ошибка.
+        /// Возвращает список ключей, которые удалить не удалось (UAC отклонён и т.п.).
+        /// </summary>
+        public List<string> DeleteRegistryKeys(IEnumerable<string> keyPaths)
+        {
+            var notDeleted = new List<string>();
+            var hklmKeys = new List<string>();
+
+            foreach (var path in keyPaths ?? Enumerable.Empty<string>())
+            {
+                if (string.IsNullOrWhiteSpace(path))
+                    continue;
+                if (path.StartsWith("HKEY_LOCAL_MACHINE", StringComparison.OrdinalIgnoreCase))
+                    hklmKeys.Add(path);
+                else if (path.StartsWith("HKEY_CURRENT_USER", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        DeleteKeyDirect(path);
+                    }
+                    catch
+                    {
+                        notDeleted.Add(path);
+                    }
+                }
+            }
+
+            if (hklmKeys.Count > 0)
+                notDeleted.AddRange(DeleteKeysViaElevatedWorker(hklmKeys));
+
+            return notDeleted;
+        }
+
+        /// <summary>
+        /// Удаление ключа (HKCU/HKLM) — без маршрутизации; используется напрямую
+        /// повышенным воркером, который уже администратор.
+        /// </summary>
+        internal static void DeleteKeyDirect(string fullKeyPath)
+        {
+            var parsed = SplitKeyPath(fullKeyPath);
+            if (parsed == null)
+                throw new InvalidOperationException("Неизвестный куст реестра: " + fullKeyPath);
+
+            var subPath = parsed.Value.SubPath;
+            var leaf = subPath.Substring(subPath.LastIndexOf('\\') + 1);
+            var parentPath = subPath.Substring(0, subPath.Length - leaf.Length).TrimEnd('\\');
+
+            using var parent = parsed.Value.Root.OpenSubKey(parentPath, writable: true);
+            parent?.DeleteSubKeyTree(leaf, throwOnMissingSubKey: false);
+        }
+
+        private List<string> DeleteKeysViaElevatedWorker(List<string> keys)
+        {
+            var remaining = keys.ToList();
+            try
+            {
+                var jobsPath = ElevatedCleanRunner.CreateJobsPath();
+                var jobs = new List<ElevatedCleanTask> { new ElevatedCleanTask { RegistryKeys = keys } };
+                File.WriteAllText(jobsPath, JsonSerializer.Serialize(jobs));
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = Environment.ProcessPath,
+                    Arguments = ElevatedCleanRunner.CommandLineFlag + " \"" + jobsPath + "\"",
+                    UseShellExecute = true,
+                    Verb = "runas"
+                };
+                using var proc = Process.Start(psi);
+                proc?.WaitForExit();
+
+                remaining = keys.Where(k => RegistryKeyExists(k)).ToList();
+                try { File.Delete(jobsPath); File.Delete(jobsPath + ElevatedCleanRunner.ResultsSuffix); } catch { }
+            }
+            catch
+            {
+                // UAC отклонён или воркер не запустился — ключи остались, честный список
+            }
+            return remaining;
         }
 
         // ---------- Удаление остатков-файлов (v1.5 тикет 04) ----------

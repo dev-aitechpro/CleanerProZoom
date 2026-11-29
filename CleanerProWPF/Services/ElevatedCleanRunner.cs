@@ -11,6 +11,8 @@ namespace CleanerProWPF.Services
         public int Id { get; set; }
         public string Path { get; set; } = "";
         public bool Permanent { get; set; } = true;
+        /// <summary>Ключи реестра для удаления (v1.5 тикет 05): воркер — администратор, HKLM доступен.</summary>
+        public List<string> RegistryKeys { get; set; }
     }
 
     /// <summary>
@@ -52,7 +54,21 @@ namespace CleanerProWPF.Services
 
             foreach (var job in jobs)
             {
-                results.Add(service.Clean(job.Id, job.Path, job.Permanent));
+                if (!string.IsNullOrWhiteSpace(job.Path))
+                    results.Add(service.Clean(job.Id, job.Path, job.Permanent));
+
+                // Ключи реестра: воркер — администратор, удаляет напрямую (без маршрутизации)
+                foreach (var keyPath in job.RegistryKeys ?? new List<string>())
+                {
+                    try
+                    {
+                        UninstallService.DeleteKeyDirect(keyPath);
+                    }
+                    catch
+                    {
+                        // недоступный ключ — не блокирует остальные
+                    }
+                }
             }
 
             File.WriteAllText(jobsPath + ResultsSuffix, JsonSerializer.Serialize(results));

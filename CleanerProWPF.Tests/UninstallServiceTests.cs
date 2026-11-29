@@ -300,6 +300,27 @@ namespace CleanerProWPF.Tests
             _service.DeleteLeftoverFiles(missing, permanent: true); // не бросает
         }
 
+        // ---------- Удаление ключей реестра-остатков (v1.5 тикет 05) ----------
+
+        [Fact]
+        public void DeleteRegistryKeys_HkcuTempKey_Deleted()
+        {
+            using (var root = Registry.CurrentUser.CreateSubKey(@"SOFTWARE\cn-delreg-test-key"))
+            {
+                root.SetValue("marker", 1);
+            }
+
+            _service.DeleteRegistryKeys(new[] { @"HKEY_CURRENT_USER\SOFTWARE\cn-delreg-test-key" });
+
+            Assert.False(_service.RegistryKeyExistsPublic(@"HKEY_CURRENT_USER\SOFTWARE\cn-delreg-test-key"));
+        }
+
+        [Fact]
+        public void DeleteRegistryKeys_MissingKey_DoesNotThrow()
+        {
+            _service.DeleteRegistryKeys(new[] { @"HKEY_CURRENT_USER\SOFTWARE\cn-delreg-missing-xyz" });
+        }
+
         [Fact]
         public void ListInstalledPrograms_IncludesRealPrograms()
         {
