@@ -5,23 +5,35 @@
     <Color x:Key="BgSidebarColor">#121924</Color>
     <Color x:Key="BgCardColor">#171f2e</Color>
     <Color x:Key="BgCardHoverColor">#1e283a</Color>
+    <Color x:Key="BgPanelColor">#111924</Color>
+    <Color x:Key="BgAccentPanelColor">#1a2744</Color>
     <Color x:Key="TextPrimaryColor">#ffffff</Color>
     <Color x:Key="TextSecondaryColor">#8a94a6</Color>
+    <Color x:Key="TextBrightColor">#dce2eb</Color>
+    <Color x:Key="TextLinkColor">#6b96ff</Color>
     <Color x:Key="AccentBlueColor">#2f6bff</Color>
     <Color x:Key="AccentGreenColor">#2ab674</Color>
     <Color x:Key="AccentGreenHoverColor">#34cf85</Color>
+    <Color x:Key="AccentAmberColor">#f59e0b</Color>
     <Color x:Key="BorderColorColor">#2a3346</Color>
+    <Color x:Key="BorderSoftColor">#1c2538</Color>
 
     <SolidColorBrush x:Key="BgBody" Color="{StaticResource BgBodyColor}"/>
     <SolidColorBrush x:Key="BgSidebar" Color="{StaticResource BgSidebarColor}"/>
     <SolidColorBrush x:Key="BgCard" Color="{StaticResource BgCardColor}"/>
     <SolidColorBrush x:Key="BgCardHover" Color="{StaticResource BgCardHoverColor}"/>
+    <SolidColorBrush x:Key="BgPanel" Color="{StaticResource BgPanelColor}"/>
+    <SolidColorBrush x:Key="BgAccentPanel" Color="{StaticResource BgAccentPanelColor}"/>
     <SolidColorBrush x:Key="TextPrimary" Color="{StaticResource TextPrimaryColor}"/>
     <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}"/>
+    <SolidColorBrush x:Key="TextBright" Color="{StaticResource TextBrightColor}"/>
+    <SolidColorBrush x:Key="TextLink" Color="{StaticResource TextLinkColor}"/>
     <SolidColorBrush x:Key="AccentBlue" Color="{StaticResource AccentBlueColor}"/>
     <SolidColorBrush x:Key="AccentGreen" Color="{StaticResource AccentGreenColor}"/>
     <SolidColorBrush x:Key="AccentGreenHover" Color="{StaticResource AccentGreenHoverColor}"/>
+    <SolidColorBrush x:Key="AccentAmber" Color="{StaticResource AccentAmberColor}"/>
     <SolidColorBrush x:Key="BorderColor" Color="{StaticResource BorderColorColor}"/>
+    <SolidColorBrush x:Key="BorderSoft" Color="{StaticResource BorderSoftColor}"/>
 
     <!-- Явный чекбокс для тёмной темы: отмеченный = синий квадрат с белой галкой -->
     <Style x:Key="TaskCheckBox" TargetType="CheckBox">

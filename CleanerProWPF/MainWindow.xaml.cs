@@ -97,7 +97,7 @@ namespace CleanerProWPF
                         {
                             Text = _freeableLine,
                             FontSize = 11,
-                            Foreground = new SolidColorBrush(Color.FromRgb(107, 150, 255)),
+                            Foreground = ThemeBrush("TextLink"),
                             Margin = new Thickness(0, 4, 0, 0)
                         });
                     }
@@ -121,7 +121,7 @@ namespace CleanerProWPF
                     };
                     var historyRun = new Run("🕘 История очисток")
                     {
-                        Foreground = new SolidColorBrush(Color.FromRgb(107, 150, 255)),
+                        Foreground = ThemeBrush("TextLink"),
                         TextDecorations = System.Windows.TextDecorations.Underline
                     };
                     historyLink.Inlines.Add(historyRun);
@@ -138,7 +138,7 @@ namespace CleanerProWPF
                         };
                         var updateRun = new Run(_updateLine)
                         {
-                            Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11)),
+                            Foreground = ThemeBrush("AccentAmber"),
                             TextDecorations = System.Windows.TextDecorations.Underline
                         };
                         updateLink.Inlines.Add(updateRun);
@@ -345,7 +345,7 @@ namespace CleanerProWPF
                 FontSize = 12,
                 BorderThickness = new Thickness(0),
                 Background = System.Windows.Media.Brushes.Transparent,
-                Foreground = new SolidColorBrush(Color.FromRgb(220, 226, 235)),
+                Foreground = ThemeBrush("TextBright"),
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Padding = new Thickness(12, 10, 12, 4)
@@ -375,7 +375,7 @@ namespace CleanerProWPF
                 MinWidth = 560,
                 MinHeight = 320,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Background = new SolidColorBrush(Color.FromRgb(0x17, 0x1F, 0x2E)),
+                Background = ThemeBrush("BgCard"),
                 Content = grid
             };
             dialog.ShowDialog();
@@ -573,21 +573,21 @@ namespace CleanerProWPF
                             var linksSuffix = SkippedLinksSuffix(links);
                             var failureKind = scanFailures.TryGetValue(task.Id, out var kind) ? kind : null;
                             if (failureKind == "denied")
-                                SetTaskStatus(task.Id, "нужны права администратора" + linksSuffix, Color.FromRgb(245, 158, 11));
+                                SetTaskStatus(task.Id, "нужны права администратора" + linksSuffix, ThemeBrush("AccentAmber"));
                             else if (failureKind == "missing")
-                                SetTaskStatus(task.Id, "папка не найдена" + linksSuffix, Color.FromRgb(138, 148, 166));
+                                SetTaskStatus(task.Id, "папка не найдена" + linksSuffix, ThemeBrush("TextSecondary"));
                             else if (failureKind == "error")
-                                SetTaskStatus(task.Id, "⚠️ ошибка сканирования" + linksSuffix, Color.FromRgb(245, 158, 11));
+                                SetTaskStatus(task.Id, "⚠️ ошибка сканирования" + linksSuffix, ThemeBrush("AccentAmber"));
                             else if (size > 0)
-                                SetTaskStatus(task.Id, "можно очистить" + linksSuffix, Color.FromRgb(42, 182, 116));
+                                SetTaskStatus(task.Id, "можно очистить" + linksSuffix, ThemeBrush("AccentGreen"));
                             else
-                                SetTaskStatus(task.Id, "чисто" + linksSuffix, Color.FromRgb(138, 148, 166));
+                                SetTaskStatus(task.Id, "чисто" + linksSuffix, ThemeBrush("TextSecondary"));
                         }
                     }
                     else if (scanCancelled && !task.IsReady)
                     {
                         // Незавершённые задачи честно помечаются как отменённые
-                        SetTaskStatus(task.Id, "⏹ отменено", Color.FromRgb(138, 148, 166));
+                        SetTaskStatus(task.Id, "⏹ отменено", ThemeBrush("TextSecondary"));
                     }
                 }
 
@@ -704,7 +704,7 @@ namespace CleanerProWPF
                         {
                             foreach (var task in elevated)
                             {
-                                SetTaskStatus(task.Id, "⚠️ очистка не выполнена", Color.FromRgb(245, 158, 11));
+                                SetTaskStatus(task.Id, "⚠️ очистка не выполнена", ThemeBrush("AccentAmber"));
                                 scanResults.Remove(task.Id); // размер неизвестен — из «можно освободить» исключаем
                             }
                             MarkFreeableSize();
@@ -721,7 +721,7 @@ namespace CleanerProWPF
 
                             if (!r.Cleaned)
                             {
-                                SetTaskStatus(task.Id, "требуются права администратора", Color.FromRgb(245, 158, 11));
+                                SetTaskStatus(task.Id, "требуются права администратора", ThemeBrush("AccentAmber"));
                                 continue;
                             }
 
@@ -741,7 +741,7 @@ namespace CleanerProWPF
                         {
                             var cmd = task.Path.Replace("cmd://", "");
                             System.Diagnostics.Process.Start("cmd", $"/c {cmd}");
-                            Dispatcher.Invoke(() => SetTaskStatus(task.Id, "✅ выполнено", Color.FromRgb(42, 182, 116)));
+                            Dispatcher.Invoke(() => SetTaskStatus(task.Id, "✅ выполнено", ThemeBrush("AccentGreen")));
                             processed.Add(task.Id);
                             freedPairs.Add(new KeyValuePair<long?, long>(null, 0)); // освобождённое неизвестно
                             continue;
@@ -769,7 +769,7 @@ namespace CleanerProWPF
                         {
                             // Путь сам оказался ссылкой (junction/symlink/OneDrive) — не молчим
                             if (outcome.SkippedLinks > 0)
-                                Dispatcher.Invoke(() => SetTaskStatus(task.Id, "⚠️ путь — ссылка, очистка пропущена", Color.FromRgb(245, 158, 11)));
+                                Dispatcher.Invoke(() => SetTaskStatus(task.Id, "⚠️ путь — ссылка, очистка пропущена", ThemeBrush("AccentAmber")));
                             continue;
                         }
 
@@ -811,7 +811,7 @@ namespace CleanerProWPF
                     {
                         if (elevationFailure != null)
                             foreach (var task in elevated)
-                                SetTaskStatus(task.Id, "⚠️ очистка не выполнена", Color.FromRgb(245, 158, 11));
+                                SetTaskStatus(task.Id, "⚠️ очистка не выполнена", ThemeBrush("AccentAmber"));
                         else
                             MarkTasksNeedElevation(elevated);
                     });
@@ -864,7 +864,7 @@ namespace CleanerProWPF
         private void MarkTasksCancelled(HashSet<int> processed)
         {
             foreach (var task in tasks.Where(t => t.IsChecked && !processed.Contains(t.Id)))
-                SetTaskStatus(task.Id, "⏹ отменено", Color.FromRgb(138, 148, 166));
+                SetTaskStatus(task.Id, "⏹ отменено", ThemeBrush("TextSecondary"));
         }
 
         private void UpdateTaskCleanResult(int taskId, TaskCleanResult outcome)
@@ -872,7 +872,7 @@ namespace CleanerProWPF
             // Нечитаем весь путь и ничего не удалено: размер не трогаем — фактический не известен.
             if (outcome.Denied && outcome.FailedFiles == 0 && outcome.RemainingBytes == 0)
             {
-                SetTaskStatus(taskId, "⚠️ очистка не выполнена (нужны права администратора)", Color.FromRgb(245, 158, 11));
+                SetTaskStatus(taskId, "⚠️ очистка не выполнена (нужны права администратора)", ThemeBrush("AccentAmber"));
                 return;
             }
 
@@ -884,14 +884,14 @@ namespace CleanerProWPF
             if (outcome.Cancelled)
             {
                 // Отмена посреди очистки: удалённое посчитано, остаток виден
-                SetTaskStatus(taskId, "⏹ очищено частично" + linksSuffix, Color.FromRgb(245, 158, 11));
+                SetTaskStatus(taskId, "⏹ очищено частично" + linksSuffix, ThemeBrush("AccentAmber"));
             }
             else if (outcome.FailedFiles > 0)
-                SetTaskStatus(taskId, $"⚠️ очищено частично ({outcome.FailedFiles} не удалено){linksSuffix}", Color.FromRgb(245, 158, 11));
+                SetTaskStatus(taskId, $"⚠️ очищено частично ({outcome.FailedFiles} не удалено){linksSuffix}", ThemeBrush("AccentAmber"));
             else if (outcome.Denied)
-                SetTaskStatus(taskId, $"⚠️ очищено частично (нужны права администратора){linksSuffix}", Color.FromRgb(245, 158, 11));
+                SetTaskStatus(taskId, $"⚠️ очищено частично (нужны права администратора){linksSuffix}", ThemeBrush("AccentAmber"));
             else
-                SetTaskStatus(taskId, "✅ Очищено" + linksSuffix, Color.FromRgb(42, 182, 116));
+                SetTaskStatus(taskId, "✅ Очищено" + linksSuffix, ThemeBrush("AccentGreen"));
 
             scanResults[taskId] = outcome.RemainingBytes;
             UpdateTotalSize();
@@ -928,20 +928,26 @@ namespace CleanerProWPF
             UpdateSystemStatus();
         }
 
-        private void SetTaskStatus(int taskId, string text, Color color)
+        private void SetTaskStatus(int taskId, string text, Brush brush)
         {
             var task = tasks.FirstOrDefault(t => t.Id == taskId);
             if (task != null)
             {
-                task.StatusView = text;                    // INPC → привязка StatusDisplay
-                task.StatusBrush = new SolidColorBrush(color); // INPC → привязка Foreground
+                task.StatusView = text;    // INPC → привязка StatusDisplay
+                task.StatusBrush = brush;  // INPC → привязка Foreground
             }
+        }
+
+        /// <summary>Токен темы по ключу (для статусов строк).</summary>
+        private Brush ThemeBrush(string key)
+        {
+            return (Brush)FindResource(key);
         }
 
         private void MarkTasksNeedElevation(List<TaskItem> tasksToMark)
         {
             foreach (var task in tasksToMark)
-                SetTaskStatus(task.Id, "требуются права администратора", Color.FromRgb(245, 158, 11));
+                SetTaskStatus(task.Id, "требуются права администратора", ThemeBrush("AccentAmber"));
         }
 
         // ---------- Свои пути ----------
@@ -1029,7 +1035,7 @@ namespace CleanerProWPF
         private void TaskRow_GotKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
         {
             if (sender is Border border)
-                border.BorderBrush = new SolidColorBrush(Color.FromRgb(47, 107, 255));
+                border.BorderBrush = ThemeBrush("AccentBlue");
         }
 
         private void TaskRow_LostKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
@@ -1272,14 +1278,20 @@ namespace CleanerProWPF
         public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
     }
 
-    /// <summary>Токены цветов статусов строк (v1.4 тикет 02 переведёт их на ресурсы темы).</summary>
+    /// <summary>Цвета статусов строк — из токенов темы (fallback на случай отсутствия ресурсов).</summary>
     internal static class StatusColors
     {
-        public static readonly System.Windows.Media.Brush Green =
-            new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(42, 182, 116));
-        public static readonly System.Windows.Media.Brush Amber =
-            new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11));
-        public static readonly System.Windows.Media.Brush Muted =
-            new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(138, 148, 166));
+        public static System.Windows.Media.Brush Get(string key, string fallbackHex)
+        {
+            var brush = System.Windows.Application.Current?.TryFindResource(key) as System.Windows.Media.Brush;
+            if (brush != null)
+                return brush;
+            var color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(fallbackHex);
+            return new System.Windows.Media.SolidColorBrush(color);
+        }
+
+        public static System.Windows.Media.Brush Green => Get("AccentGreen", "#2ab674");
+        public static System.Windows.Media.Brush Amber => Get("AccentAmber", "#f59e0b");
+        public static System.Windows.Media.Brush Muted => Get("TextSecondary", "#8a94a6");
     }
 }
