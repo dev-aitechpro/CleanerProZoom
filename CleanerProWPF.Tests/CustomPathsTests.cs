@@ -197,6 +197,18 @@ namespace CleanerProWPF.Tests
         }
 
         [Fact]
+        public void SettingsStore_Theme_RoundTrip()
+        {
+            var store = new SettingsStore(SettingsPath());
+            var settings = new CleanerSettings { Theme = "light" };
+            store.Save(settings);
+
+            var loaded = new SettingsStore(SettingsPath()).Load();
+
+            Assert.Equal("light", loaded.Theme);
+        }
+
+        [Fact]
         public void SettingsStore_TargetDeleted_SaveRecreatesFile()
         {
             var store = new SettingsStore(SettingsPath());

@@ -69,7 +69,7 @@ namespace CleanerProWPF
                     {
                         Text = "Состояние системы",
                         FontSize = 12,
-                        Foreground = (Brush)FindResource("TextSecondary")
+                        Foreground = ThemeBrush("TextSecondary")
                     };
                     statusBox.Children.Add(header);
 
@@ -89,7 +89,7 @@ namespace CleanerProWPF
                     {
                         Text = status.Details,
                         FontSize = 11,
-                        Foreground = (Brush)FindResource("TextSecondary")
+                        Foreground = ThemeBrush("TextSecondary")
                     };
                     statusBox.Children.Add(detailsBlock);
 
@@ -110,7 +110,7 @@ namespace CleanerProWPF
                         {
                             Text = "Последняя очистка: " + _settings.LastCleanUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm"),
                             FontSize = 11,
-                            Foreground = (Brush)FindResource("TextSecondary"),
+                            Foreground = ThemeBrush("TextSecondary"),
                             Margin = new Thickness(0, 2, 0, 0)
                         });
                     }
@@ -168,66 +168,79 @@ namespace CleanerProWPF
             {
                 new TaskItem { Id = 1, Name = "Временные файлы пользователя (%TEMP%)",
                     Path = Environment.GetEnvironmentVariable("TEMP") ?? "%TEMP%",
+                    PathKind = "dir",
                     Description = "Удаление временных файлов из папки пользователя",
                     GeometryData = "M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-4.42 0-8 1.79-8 4v2h16v-2c0-2.21-3.58-4-8-4z", IconColor = iconColors[0],
                     Status = "ожидает анализа", IsChecked = true },
                 new TaskItem { Id = 2, Name = "Системные временные файлы (Windows\\Temp)",
                     Path = @"C:\Windows\Temp",
+                    PathKind = "dir",
                     Description = "Очистка системной папки временных файлов",
                     GeometryData = "M3 4h18v12H3V4zm2 2v8h14V6H5zm5 12h4v2h-4v-2z", IconColor = iconColors[1],
                     Status = "ожидает анализа", IsChecked = true },
                 new TaskItem { Id = 3, Name = "Кэш обновлений (SoftwareDistribution\\Download)",
                     Path = @"C:\Windows\SoftwareDistribution\Download",
+                    PathKind = "dir",
                     Description = "Удаление загруженных файлов обновлений Windows",
                     GeometryData = "M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3L18.7 8 12 11.7 5.3 8 12 4.3zM5 9.7l6 3.4v6.6l-6-3.4V9.7zm14 0v6.6l-6 3.4v-6.6l6-3.4z", IconColor = iconColors[2],
                     Status = "ожидает анализа", IsChecked = true },
                 new TaskItem { Id = 4, Name = "Prefetch (ускоритель запуска)",
                     Path = @"C:\Windows\Prefetch",
+                    PathKind = "dir",
                     Description = "Очистка данных для ускорения запуска приложений",
                     GeometryData = "M13 2 4 14h6l-1 8 9-12h-6l1-8z", IconColor = iconColors[3],
                     Status = "ожидает анализа", IsChecked = true },
                 new TaskItem { Id = 5, Name = "Кэш шейдеров NVIDIA",
                     Path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NVIDIA", "GLCache"),
+                    PathKind = "dir",
                     Description = "Очистка кэша шейдеров видеокарты NVIDIA",
                     GeometryData = "M12 5C6.5 5 2.4 10.4 2 12c.4 1.6 4.5 7 10 7s9.6-5.4 10-7c-.4-1.6-4.5-7-10-7zm0 11.2A4.2 4.2 0 1 1 16.2 12 4.2 4.2 0 0 1 12 16.2zM12 10a2 2 0 1 0 2 2 2 2 0 0 0-2-2z", IconColor = iconColors[4],
                     Status = "ожидает анализа", IsChecked = true },
                 new TaskItem { Id = 6, Name = "Кэш шейдеров AMD",
                     Path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AMD", "ShaderCache"),
+                    PathKind = "dir",
                     Description = "Очистка кэша шейдеров видеокарты AMD",
                     GeometryData = "M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v8h14V7H5zm-3 12h20v2H2v-2z", IconColor = iconColors[5],
                     Status = "ожидает анализа", IsChecked = true },
                 new TaskItem { Id = 7, Name = "Сброс DNS-кэша",
                     Path = "cmd://ipconfig /flushdns",
+                    PathKind = "cmd",
                     Description = "Очистка кэша DNS для обновления сетевых данных",
                     GeometryData = "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm7.9 9h-3.4a15 15 0 0 0-1.2-5.5A8 8 0 0 1 19.9 11zM12 4.2A13 13 0 0 1 14.5 11h-5A13 13 0 0 1 12 4.2zM4.1 11a8 8 0 0 1 4.6-5.5A15 15 0 0 0 7.5 11H4.1zm0 2h3.4a15 15 0 0 0 1.2 5.5A8 8 0 0 1 4.1 13zm7.9 6.8A13 13 0 0 1 9.5 13h5a13 13 0 0 1-2.5 6.8zm3.3-.8a15 15 0 0 0 1.2-5.5h3.4a8 8 0 0 1-4.6 5.5z", IconColor = iconColors[6],
                     Status = "Готово к очистке", IsChecked = true, IsReady = true },
                 new TaskItem { Id = 8, Name = "Очистка истории Проводника",
                     Path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "Windows", "Recent"),
+                    PathKind = "dir",
                     Description = "Удаление истории поиска и списка последних файлов",
                     GeometryData = "M4 4h6l2 2h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", IconColor = iconColors[7],
                     Status = "ожидает анализа", IsChecked = true },
                 new TaskItem { Id = 9, Name = "Запуск очистки диска (cleanmgr)",
                     Path = "cmd://cleanmgr",
+                    PathKind = "cmd",
                     Description = "Запуск встроенной утилиты очистки диска Windows",
                     GeometryData = "M19 3h-2V1h-2v2h-2v2h2v2h2V5h2V3zM9 5H7V3H5v2H3v2h2v2h2V7h2V5zm12 8h-2v-2h-2v2h-2v2h2v2h2v-2h2v-2zM17.3 8.7 8 18l-2-2 9.3-9.3 2 2zM6.5 16.5l1 1L3 22l-1-1 4.5-4.5z", IconColor = iconColors[8],
                     Status = "Готово к очистке", IsChecked = true, IsReady = true },
                 new TaskItem { Id = 10, Name = "Очистка корзины",
                     Path = CleaningService.RecycleBinPath,
+                    PathKind = "recycle",
                     Description = "Опустошение корзины текущего пользователя",
                     GeometryData = "M9 3h6l1 2h4v2H4V5h4l1-2zM6 8h12l-1 13H7L6 8zm3 2v9h2v-9H9zm4 0v9h2v-9h-2z", IconColor = iconColors[9],
                     Status = "ожидает анализа", IsChecked = true },
                 new TaskItem { Id = 11, Name = "Кэш Google Chrome",
                     Path = CleaningService.ChromeCachePath,
+                    PathKind = "browser",
                     Description = "Кэш всех профилей Chrome (файлы, загрузки, GPU)",
                     GeometryData = "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 3a7 7 0 0 1 6.3 4H12a3 3 0 0 0-2.8 2L6.4 6A7 7 0 0 1 12 5zM5 8.7l3.2 5.6A3 3 0 0 0 12 15l-2.7 4.7A8 8 0 0 1 5 8.7zM12 10.6A1.4 1.4 0 1 1 10.6 12 1.4 1.4 0 0 1 12 10.6zm1.3 4.3h6A7 7 0 0 1 11 19.7l3-4.6a3 3 0 0 0-.7-.2z", IconColor = iconColors[10],
                     Status = "ожидает анализа", IsChecked = true },
                 new TaskItem { Id = 12, Name = "Кэш Microsoft Edge",
                     Path = CleaningService.EdgeCachePath,
+                    PathKind = "browser",
                     Description = "Кэш всех профилей Edge (файлы, загрузки, GPU)",
                     GeometryData = "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 2a8 8 0 1 1-8 8 8 8 0 0 1 8-8zm3.5 4.5-2.1 5-5 2.1 2.1-5 5-2.1zM12 11a1 1 0 1 0 1 1 1 1 0 0 0-1-1z", IconColor = iconColors[11],
                     Status = "ожидает анализа", IsChecked = true },
                 new TaskItem { Id = 13, Name = "Кэш Firefox",
                     Path = CleaningService.FirefoxCachePath,
+                    PathKind = "browser",
                     Description = "Кэш всех профилей Firefox (cache2)",
                     GeometryData = "M12 2s1 3-1 6c-1.3 2-3 3.2-3 6a6 6 0 0 0 12 0c0-2-1-3.6-2-5-.4 1.2-1.3 1.8-2 2 .8-2.6-.4-6.4-4-9z", IconColor = iconColors[12],
                     Status = "ожидает анализа", IsChecked = true }
@@ -241,6 +254,7 @@ namespace CleanerProWPF
             _currentTheme = string.Equals(_settings.Theme, "light", StringComparison.OrdinalIgnoreCase) ? "light" : "dark";
             if (_currentTheme != "dark")
                 ApplyThemeDictionary(_currentTheme);
+            ThemeToggleBtn.Content = _currentTheme == "light" ? "🌙" : "☀️";
 
             TasksList.ItemsSource = tasks;
         }
@@ -259,6 +273,7 @@ namespace CleanerProWPF
                 Id = _nextCustomId++,
                 Name = GetCustomName(folder),
                 Path = folder,
+                PathKind = "dir",
                 Description = "Свой путь для очистки",
                 GeometryData = "M4 4h6l2 2h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z",
                 IconColor = "#14b8a6",
@@ -360,7 +375,7 @@ namespace CleanerProWPF
             {
                 Text = footer,
                 Margin = new Thickness(14, 8, 14, 10),
-                Foreground = (Brush)FindResource("TextSecondary")
+                Foreground = ThemeBrush("TextSecondary")
             };
 
             var grid = new Grid();
@@ -1087,6 +1102,7 @@ namespace CleanerProWPF
         /// <summary>Подменяет словарь темы; вызывается до создания окна и по переключателю.</summary>
         internal static void ApplyThemeDictionary(string themeName)
         {
+            // merged[0] — словарь темы (порядок задан в App.xaml; Controls.xaml идёт вторым)
             var source = new Uri($"Styles/{(themeName == "light" ? "LightTheme" : "DarkTheme")}.xaml", UriKind.Relative);
             var dictionary = new ResourceDictionary { Source = source };
             var merged = System.Windows.Application.Current.Resources.MergedDictionaries;
@@ -1107,6 +1123,7 @@ namespace CleanerProWPF
             // Перекрасить уже отрисованные статусы (кисти VM — по токенам)
             foreach (var task in tasks)
                 task.NotifyStatusBrushChanged();
+            UpdateSystemStatus();
 
             ThemeToggleBtn.Content = _currentTheme == "light" ? "🌙" : "☀️";
         }
@@ -1194,7 +1211,8 @@ namespace CleanerProWPF
     /// ViewModel строки задачи (v1.4 тикет 01): привязки в DataTemplate вместо
     /// процедурного рендера и Tag-lookup. Статические поля (Name, Path, …)
     /// привязываются один раз; динамические (размер, статус) — с INPC.
-    /// VM не знает о сервисах — окно остаётся тонким рендером.
+    /// VM не держит ссылок на экземпляры сервисов и UI; классификацию
+    /// псевдопутей делает статическими хелперами CleaningService.
     /// </summary>
     public class TaskItem : System.ComponentModel.INotifyPropertyChanged
     {
@@ -1299,18 +1317,25 @@ namespace CleanerProWPF
 
         public bool ShowPermanentMark => IsCustom && _permanent;
 
+        /// <summary>Род строки пути: cmd, recycle, browser, dir (задаётся при создании задачи).</summary>
+        public string PathKind { get; set; } = "dir";
+
         /// <summary>Строка пути в строке задачи: псевдопути — дружелюбный текст.</summary>
         public string PathDisplay
         {
             get
             {
-                if (Path.StartsWith("cmd://"))
-                    return "⚙️ " + Path.Substring(5);
-                if (CleaningService.IsRecycleBinTask(Path))
-                    return "🗑️ Корзина Windows";
-                if (CleaningService.IsBrowserCacheTask(Path))
-                    return "🌐 все профили браузера";
-                return "📂 " + Path;
+                switch (PathKind)
+                {
+                    case "cmd":
+                        return "⚙️ " + Path.Substring(5);
+                    case "recycle":
+                        return "🗑️ Корзина Windows";
+                    case "browser":
+                        return "🌐 все профили браузера";
+                    default:
+                        return "📂 " + Path;
+                }
             }
         }
 

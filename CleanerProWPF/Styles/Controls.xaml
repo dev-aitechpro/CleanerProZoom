@@ -3,7 +3,7 @@
 
     <!-- Контрольные стили (тема-независимые); цвета — DynamicResource токенов -->
 
-    <!-- Явный чекбокс для тёмной темы: отмеченный = синий квадрат с белой галкой -->
+    <!-- Явный чекбокс задачи: отмеченный = синий квадрат с белой галкой -->
     <Style x:Key="TaskCheckBox" TargetType="CheckBox">
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
@@ -59,8 +59,8 @@
 
     <Style x:Key="SocialButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Foreground" Value="#8a94a6"/>
-        <Setter Property="BorderBrush" Value="#2a3346"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderColor}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="8,5"/>
         <Setter Property="FontSize" Value="11"/>
@@ -86,9 +86,9 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter Property="BorderBrush" Value="White"/>
-                            <Setter TargetName="border" Property="Background" Value="#1a2744"/>
-                            <Setter Property="Foreground" Value="White"/>
+                            <Setter Property="BorderBrush" Value="{DynamicResource TextPrimary}"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource BgAccentPanel}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                             <Setter Property="RenderTransform">
                                 <Setter.Value>
                                     <ScaleTransform ScaleX="1.05" ScaleY="1.05"/>
