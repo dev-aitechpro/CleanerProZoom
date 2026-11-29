@@ -15,9 +15,9 @@ namespace CleanerProWPF
             {
                 try
                 {
-                    File.WriteAllText(
+                    File.AppendAllText(
                         Path.Combine(AppContext.BaseDirectory, "crash.log"),
-                        DateTime.Now + Environment.NewLine + args.Exception);
+                        DateTime.Now + Environment.NewLine + args.Exception + Environment.NewLine + Environment.NewLine);
                 }
                 catch { }
 
@@ -33,7 +33,21 @@ namespace CleanerProWPF
             // Повышенный воркер: exe запущен с правами администратора для очистки системных задач.
             if (e.Args.Length >= 2 && e.Args[0] == ElevatedCleanRunner.CommandLineFlag)
             {
-                ElevatedCleanRunner.Run(e.Args[1]);
+                // Воркер headless: падение не должно показывать диалог — честная запись в crash.log
+                try
+                {
+                    ElevatedCleanRunner.Run(e.Args[1]);
+                }
+                catch (Exception ex)
+                {
+                    try
+                    {
+                        File.AppendAllText(
+                            Path.Combine(AppContext.BaseDirectory, "crash.log"),
+                            DateTime.Now + " (elevated worker)" + Environment.NewLine + ex + Environment.NewLine + Environment.NewLine);
+                    }
+                    catch { }
+                }
                 Shutdown();
                 return;
             }

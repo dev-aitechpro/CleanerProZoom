@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 
 namespace CleanerProWPF.Services
 {
@@ -24,9 +26,27 @@ namespace CleanerProWPF.Services
         /// <summary>Суффикс файла результатов рядом с файлом заданий.</summary>
         public const string ResultsSuffix = ".results.json";
 
+        /// <summary>
+        /// Путь нового файла заданий: каталог данных программы (%APPDATA%\Cleaner Neurocode\jobs).
+        /// НЕ %TEMP% — очистка «Временные файлы пользователя» удаляла файл раньше, чем воркер
+        /// (стартующий после согласия UAC) успевал его прочитать (v1.1-гонка, hotfix v1.4.1).
+        /// </summary>
+        public static string CreateJobsPath()
+        {
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "Cleaner Neurocode",
+                "jobs");
+            Directory.CreateDirectory(dir);
+            return Path.Combine(dir, "cn-elevated-" + Guid.NewGuid().ToString("N") + ".json");
+        }
+
         public static void Run(string jobsPath)
         {
-            var jobs = JsonSerializer.Deserialize<List<ElevatedCleanTask>>(File.ReadAllText(jobsPath)) ?? new List<ElevatedCleanTask>();
+            var jobs = ReadJobs(jobsPath);
+            if (jobs == null)
+                return; // файла заданий нет — результаты не пишутся, окно покажет «очистка не выполнена»
+
             var service = new CleaningService();
             var results = new List<TaskCleanResult>();
 
@@ -36,6 +56,29 @@ namespace CleanerProWPF.Services
             }
 
             File.WriteAllText(jobsPath + ResultsSuffix, JsonSerializer.Serialize(results));
+        }
+
+        /// <summary>
+        /// Чтение заданий с повторами: воркер стартует после согласия UAC, файл уже записан окном;
+        /// короткое ожидание закрывает лаги запуска. Отсутствие файла после ~5 с — null (не исключение).
+        /// </summary>
+        internal static List<ElevatedCleanTask> ReadJobs(string jobsPath)
+        {
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(jobsPath))
+                        return JsonSerializer.Deserialize<List<ElevatedCleanTask>>(File.ReadAllText(jobsPath))
+                            ?? new List<ElevatedCleanTask>();
+                }
+                catch (IOException)
+                {
+                    // файл мог быть занят в момент записи — повтор
+                }
+                Thread.Sleep(250);
+            }
+            return null;
         }
     }
 }

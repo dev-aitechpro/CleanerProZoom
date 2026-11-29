@@ -680,7 +680,7 @@ namespace CleanerProWPF
             {
                 try
                 {
-                    jobsPath = Path.Combine(Path.GetTempPath(), "cn-elevated-" + Guid.NewGuid().ToString("N") + ".json");
+                    jobsPath = ElevatedCleanRunner.CreateJobsPath();
                     var jobs = elevated.Select(t => new ElevatedCleanTask { Id = t.Id, Path = t.Path, Permanent = t.Permanent }).ToList();
                     File.WriteAllText(jobsPath, System.Text.Json.JsonSerializer.Serialize(jobs));
 
