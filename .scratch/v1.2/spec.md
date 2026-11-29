@@ -1,6 +1,6 @@
 # Спека: Cleaner Neurocode v1.2 — Безопасность и надёжность
 
-Status: ready-for-agent
+Status: resolved (все 7 тикетов выполнены, 70/70 тестов)
 
 ## Problem Statement
 
