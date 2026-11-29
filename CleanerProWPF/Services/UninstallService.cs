@@ -169,10 +169,13 @@ namespace CleanerProWPF.Services
                 return report;
 
             var normalized = NormalizeName(program.Name);
+            // Исключение «чужих» имён: НО программа может быть зарегистрирована дважды
+            // (HKLM+Wow6432Node, HKLM+HKCU) — её собственное имя не должно попадать
+            // в исключения, иначе остатки самой программы душатся ложным «чисто»
             var otherProgramNames = ListInstalledPrograms()
                 .Where(p => !string.Equals(p.RegistryKeyPath, program.RegistryKeyPath, StringComparison.OrdinalIgnoreCase))
                 .Select(p => NormalizeName(p.Name))
-                .Where(n => n.Length > 0)
+                .Where(n => n.Length > 0 && n != normalized)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var candidates = new List<string>();
@@ -353,6 +356,15 @@ namespace CleanerProWPF.Services
             if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
                 return;
 
+            // Корень-ссылка: удаляем только саму ссылку — перечисление через неё
+            // трогало бы содержимое цели (тикет 04: «корень-ссылка не удаляется»
+            // в смысле цели; сама ссылка как часть остатка уходит)
+            if (IsReparsePoint(path))
+            {
+                try { Directory.Delete(path, false); } catch { }
+                return;
+            }
+
             var cleaning = new CleaningService();
             cleaning.Clean(0, path, permanent); // содержимое (внутри — reparse-безопасность, цель ссылки не затрагивается)
 
@@ -364,7 +376,7 @@ namespace CleanerProWPF.Services
                 {
                     try
                     {
-                        if (new DirectoryInfo(entry).Attributes.HasFlag(FileAttributes.ReparsePoint))
+                        if (IsReparsePoint(entry))
                             Directory.Delete(entry, false);
                     }
                     catch { }
@@ -379,6 +391,19 @@ namespace CleanerProWPF.Services
             catch
             {
                 // корень занят (неснятый файл) — остаётся, честный остаток
+            }
+        }
+
+        /// <summary>Junction, symlink, OneDrive-плейсхолдер — элемент с reparse-точкой.</summary>
+        private static bool IsReparsePoint(string path)
+        {
+            try
+            {
+                return File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
+            }
+            catch
+            {
+                return false;
             }
         }
 

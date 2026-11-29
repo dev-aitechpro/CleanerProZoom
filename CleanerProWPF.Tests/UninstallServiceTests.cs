@@ -322,6 +322,58 @@ namespace CleanerProWPF.Tests
         }
 
         [Fact]
+        public void FindLeftovers_DoubleRegistration_OwnLeftoversNotExcluded()
+        {
+            // Программа зарегистрирована дважды (HKLM+HKCU): её собственное имя
+            // не должно попадать в исключения — иначе остатки душатся «чисто»
+            CreateTestEntry("self1", "CN Дубль Программа");
+            CreateTestEntry("self2", "CN Дубль Программа");
+
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var dir = Path.Combine(appData, "CN Дубль Программа");
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(Path.Combine(dir, "data.bin"), new byte[50]);
+            try
+            {
+                var program = new InstalledProgram
+                {
+                    Name = "CN Дубль Программа",
+                    RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\cn-test-self1"
+                };
+
+                var leftovers = _service.FindLeftovers(program);
+
+                Assert.Contains(leftovers.Files, f => f.Path == dir);
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void DeleteLeftoverFiles_ReparseRoot_OnlyLinkRemoved_TargetSurvives()
+        {
+            var external = Path.Combine(Path.GetTempPath(), "cn-del-root-ext-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(external);
+            File.WriteAllBytes(Path.Combine(external, "target.bin"), new byte[500]);
+            var link = Path.Combine(Path.GetTempPath(), "cn-del-root-link-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                TestJunction.Create(link, external);
+
+                _service.DeleteLeftoverFiles(link, permanent: true);
+
+                Assert.False(Directory.Exists(link), "сама ссылка уходит");
+                Assert.True(File.Exists(Path.Combine(external, "target.bin")), "цель ссылки не трогается");
+            }
+            finally
+            {
+                try { Directory.Delete(external, true); } catch { }
+            }
+        }
+
+        [Fact]
         public void ListInstalledPrograms_IncludesRealPrograms()
         {
             var programs = _service.ListInstalledPrograms();

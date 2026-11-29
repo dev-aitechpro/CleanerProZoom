@@ -1135,6 +1135,9 @@ namespace CleanerProWPF
             // Перекрасить уже отрисованные статусы (кисти VM — по токенам)
             foreach (var task in tasks)
                 task.NotifyStatusBrushChanged();
+            if (ProgramsList.ItemsSource is List<ProgramRow> programRows)
+                foreach (var row in programRows)
+                    row.NotifyStatusBrushChanged();
             UpdateSystemStatus();
 
             ThemeToggleBtn.Content = _currentTheme == "light" ? "🌙" : "☀️";
@@ -1302,7 +1305,20 @@ namespace CleanerProWPF
                 return;
             }
 
-            var completed = await System.Threading.Tasks.Task.Run(() => WaitDeinstallation(program, proc, row));
+            bool completed;
+            try
+            {
+                completed = await System.Threading.Tasks.Task.Run(() => WaitDeinstallation(program, proc));
+            }
+            catch (Exception ex)
+            {
+                row.StatusText = "⚠️ ошибка ожидания деинсталляции";
+                row.StatusColorKey = "AccentAmber";
+                _deinstallRunning = false;
+                MessageBox.Show($"Ошибка ожидания деинсталляции:\n{ex.Message}", "Ошибка",
+                              MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
 
             row.StatusText = completed ? "деинсталляция завершена" : "⚠️ деинсталляция не завершена";
             row.StatusColorKey = completed ? "AccentGreen" : "AccentAmber";
@@ -1347,7 +1363,8 @@ namespace CleanerProWPF
             public string Path { get; init; }
         }
 
-        private async System.Threading.Tasks.Task ShowLeftovers(InstalledProgram program)
+        /// <summary>Показ остатков и возврат отчёта скана (для честного статуса удаления).</summary>
+        private async System.Threading.Tasks.Task<UninstallService.LeftoverReport> ShowLeftovers(InstalledProgram program)
         {
             // Скан может пройти по крупным папкам — в фоне (паттерн TIC-04)
             var report = await System.Threading.Tasks.Task.Run(() => _uninstallService.FindLeftovers(program));
@@ -1365,6 +1382,7 @@ namespace CleanerProWPF
             LeftoverFilesHeader.Visibility = report.Files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             LeftoverKeysHeader.Visibility = report.RegistryKeys.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             LeftoverPanel.Visibility = Visibility.Visible;
+            return report;
         }
 
         // ---------- Удаление остатков-файлов (v1.5 тикет 04) ----------
@@ -1402,9 +1420,25 @@ namespace CleanerProWPF
                     _uninstallService.DeleteLeftoverFiles(path, permanent);
             });
 
-            await ShowLeftovers(_leftoverProgram); // перескан — панель показывает фактический итог
-            MessageBox.Show("✅ Остатки удалены.", "Удаление остатков",
-                          MessageBoxButton.OK, MessageBoxImage.Information);
+            // Честный итог: перескан показывает, что осталось (занятые файлы — частично)
+            var after = await ShowLeftovers(_leftoverProgram);
+
+            _historyStore.Append(new CleanupHistoryEntry
+            {
+                TimeUtc = DateTime.UtcNow,
+                Type = "uninstall",
+                ProgramName = _leftoverProgram.Name + " — остатки",
+                Tasks = files.Count,
+                Processed = files.Count - after.Files.Count,
+                Cancelled = false,
+                FreedBytes = null
+            });
+
+            MessageBox.Show(after.Files.Count == 0
+                    ? "✅ Остатки удалены."
+                    : $"⚠️ Остатки удалены частично — {after.Files.Count} записей осталось (файлы заняты).",
+                "Удаление остатков", MessageBoxButton.OK,
+                after.Files.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
 
         // ---------- Удаление ключей реестра-остатков (v1.5 тикет 05) ----------
@@ -1424,7 +1458,18 @@ namespace CleanerProWPF
             var keys = _leftoverReport.RegistryKeys.Select(k => k.Path).ToList();
             var remaining = await System.Threading.Tasks.Task.Run(() => _uninstallService.DeleteRegistryKeys(keys));
 
-            await ShowLeftovers(_leftoverProgram); // перескан — фактический итог
+            var after = await ShowLeftovers(_leftoverProgram); // перескан — фактический итог
+
+            _historyStore.Append(new CleanupHistoryEntry
+            {
+                TimeUtc = DateTime.UtcNow,
+                Type = "uninstall",
+                ProgramName = _leftoverProgram.Name + " — ключи реестра",
+                Tasks = keys.Count,
+                Processed = keys.Count - after.RegistryKeys.Count,
+                Cancelled = false,
+                FreedBytes = null
+            });
 
             MessageBox.Show(remaining.Count == 0
                     ? "✅ Ключи реестра удалены."
@@ -1436,7 +1481,10 @@ namespace CleanerProWPF
         /// <summary>Dry-run «Показать, что будет удалено» для папки остатка (механика v1.2).</summary>
         private async void LeftoverPreview_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            var path = ((System.Windows.FrameworkElement)sender).DataContext as string;
+            // DataContext шаблона — LeftoverFileRow (не строка пути)
+            if (((System.Windows.FrameworkElement)sender).DataContext is not LeftoverFileRow row)
+                return;
+            var path = row.Path;
             if (string.IsNullOrEmpty(path))
                 return;
 
@@ -1467,7 +1515,7 @@ namespace CleanerProWPF
         /// Ожидание завершения деинсталляции (фон): выход процесса + исчезновение записи из
         /// реестра (ADR-0004). Запись осталась — вопрос пользователю (ребут/вендорская особенность).
         /// </summary>
-        private bool WaitDeinstallation(InstalledProgram program, Process proc, ProgramRow row)
+        private bool WaitDeinstallation(InstalledProgram program, Process proc)
         {
             proc?.WaitForExit();
 
