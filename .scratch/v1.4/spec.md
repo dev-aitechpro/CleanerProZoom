@@ -1,6 +1,6 @@
 # Спека: Cleaner Neurocode v1.4 — UI-архитектура
 
-Status: ready-for-agent
+Status: resolved (все 4 тикета выполнены, 96/96 тестов)
 
 ## Problem Statement
 

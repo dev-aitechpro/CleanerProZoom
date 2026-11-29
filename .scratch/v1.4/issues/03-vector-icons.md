@@ -13,9 +13,9 @@
 
 ## Решения реализации
 
-- Без DataTrigger-ов: VM отдаёт ленивую `IconGeometry` (Geometry.Parse из GeometryData) — Path привязывается напрямую, 13 триггеров не нужны.
-- Свой путь получил ту же векторную папку через CreateCustomTask.
+- Без DataTrigger-ов: VM отдаёт ленивую `IconGeometry` (Geometry.Parse из GeometryData) — Path привязывается напрямую.
+- Свой путь — та же векторная папка через CreateCustomTask.
 
 ## Коммиты
 
-- `(vector)` — геометрии в VM, Path в шаблоне, скриншот (95/95)
+- `062edfc` — геометрии в VM, Path в шаблоне, скриншот (95/95)
