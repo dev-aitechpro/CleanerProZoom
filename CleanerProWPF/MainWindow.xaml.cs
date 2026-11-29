@@ -119,10 +119,11 @@ namespace CleanerProWPF
             var iconColors = new[]
             {
                 "#3164fa", "#2ab674", "#8150eb", "#f59e0b",
-                "#2ab674", "#ef4444", "#14b8a6", "#f59e0b", "#8150eb", "#3164fa"
+                "#2ab674", "#ef4444", "#14b8a6", "#f59e0b", "#8150eb", "#3164fa",
+                "#f59e0b", "#14b8a6", "#ef4444"
             };
 
-            var icons = new[] { "👤", "🖥️", "📦", "⚡", "👁️", "💻", "🌐", "📂", "🧹", "🗑️" };
+            var icons = new[] { "👤", "🖥️", "📦", "⚡", "👁️", "💻", "🌐", "📂", "🧹", "🗑️", "🌐", "🧭", "🦊" };
 
             tasks = new List<TaskItem>
             {
@@ -175,6 +176,21 @@ namespace CleanerProWPF
                     Path = CleaningService.RecycleBinPath,
                     Description = "Опустошение корзины текущего пользователя",
                     Icon = icons[9], IconColor = iconColors[9],
+                    Status = "ожидает анализа", IsChecked = true },
+                new TaskItem { Id = 11, Name = "Кэш Google Chrome",
+                    Path = CleaningService.ChromeCachePath,
+                    Description = "Кэш всех профилей Chrome (файлы, загрузки, GPU)",
+                    Icon = icons[10], IconColor = iconColors[10],
+                    Status = "ожидает анализа", IsChecked = true },
+                new TaskItem { Id = 12, Name = "Кэш Microsoft Edge",
+                    Path = CleaningService.EdgeCachePath,
+                    Description = "Кэш всех профилей Edge (файлы, загрузки, GPU)",
+                    Icon = icons[11], IconColor = iconColors[11],
+                    Status = "ожидает анализа", IsChecked = true },
+                new TaskItem { Id = 13, Name = "Кэш Firefox",
+                    Path = CleaningService.FirefoxCachePath,
+                    Description = "Кэш всех профилей Firefox (cache2)",
+                    Icon = icons[12], IconColor = iconColors[12],
                     Status = "ожидает анализа", IsChecked = true }
             };
 
@@ -319,6 +335,7 @@ namespace CleanerProWPF
                 {
                     Text = task.Path.StartsWith("cmd://") ? $"⚙️ {task.Path.Substring(5)}"
                         : CleaningService.IsRecycleBinTask(task.Path) ? "🗑️ Корзина Windows"
+                        : CleaningService.IsBrowserCacheTask(task.Path) ? "🌐 все профили браузера"
                         : $"📂 {task.Path}",
                     FontSize = 12,
                     Foreground = new SolidColorBrush(Color.FromRgb(107, 150, 255)),

@@ -163,6 +163,28 @@ namespace CleanerProWPF.Services
         /// <summary>Псевдопуть встроенной Задачи очистки «Очистка корзины».</summary>
         public const string RecycleBinPath = "recycle://";
 
+        // Псевдопути кэшей браузеров (v1.3 тикет 01)
+        public const string ChromeCachePath = "chrome-cache://";
+        public const string EdgeCachePath = "edge-cache://";
+        public const string FirefoxCachePath = "firefox-cache://";
+
+        private static readonly string[] BrowserCacheSubDirs = { "Cache", "Code Cache", "GPUCache" };
+
+        /// <summary>Это псевдопуть кэша браузера?</summary>
+        public static bool IsBrowserCacheTask(string path)
+        {
+            var p = path?.Trim();
+            return string.Equals(p, ChromeCachePath, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(p, EdgeCachePath, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(p, FirefoxCachePath, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Это псевдопуть встроенной задачи (корзина или кэш браузера)?</summary>
+        public static bool IsBuiltInPseudoPath(string path)
+        {
+            return IsRecycleBinTask(path) || IsBrowserCacheTask(path);
+        }
+
         /// <summary>Это путь встроенной задачи «Очистка корзины»?</summary>
         public static bool IsRecycleBinTask(string path)
         {
@@ -183,6 +205,30 @@ namespace CleanerProWPF.Services
                 if (TryReadRecycleBin(out var binBytes, out _))
                     return new TaskAnalysisResult { TaskId = taskId, Size = binBytes };
                 return new TaskAnalysisResult { TaskId = taskId, Size = 0, Failed = true };
+            }
+
+            // Кэш браузера: сумма по всем профилям; нет браузера — честное «чисто»
+            if (IsBrowserCacheTask(resolved))
+            {
+                long total = 0;
+                int links = 0;
+                bool anyDenied = false;
+                foreach (var dir in GetBrowserCacheDirectories(resolved))
+                {
+                    var dirWalk = Walk(dir, null, ct);
+                    total += dirWalk.Size;
+                    links += dirWalk.SkippedLinks;
+                    if (dirWalk.Denied)
+                        anyDenied = true;
+                }
+                return new TaskAnalysisResult
+                {
+                    TaskId = taskId,
+                    Size = total,
+                    Failed = false,
+                    Denied = anyDenied && total == 0,
+                    SkippedLinks = links
+                };
             }
 
             if (!Directory.Exists(resolved))
@@ -226,6 +272,10 @@ namespace CleanerProWPF.Services
                 return new TaskCleanResult { TaskId = taskId, Cleaned = true, RemainingBytes = 0 };
             }
 
+            // Кэш браузера: очистка содержимого кэш-папок всех профилей, один манифест на сеанс
+            if (IsBrowserCacheTask(resolved))
+                return CleanBrowserCache(taskId, resolved, ct);
+
             if (!Directory.Exists(resolved))
                 return new TaskCleanResult { TaskId = taskId, Cleaned = false };
 
@@ -241,53 +291,154 @@ namespace CleanerProWPF.Services
         /// <summary>Каталог манифеста удалений; null — стандартный в профиле. Переопределяется в тестах.</summary>
         internal string DeletionDirectory { get; set; }
 
+        /// <summary>База каталогов браузеров (%LOCALAPPDATA%); переопределяется в тестах.</summary>
+        internal string BrowserDataDirectory { get; set; }
+
+        /// <summary>
+        /// Каталоги кэша браузера по псевдопути: все установленные профили,
+        /// только кэш-подкаталоги. Браузер отсутствует — пустой список («чисто»).
+        /// </summary>
+        private IEnumerable<string> GetBrowserCacheDirectories(string pseudoPath)
+        {
+            var baseDir = BrowserDataDirectory
+                ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+            var p = pseudoPath?.Trim() ?? "";
+            if (string.Equals(p, FirefoxCachePath, StringComparison.OrdinalIgnoreCase))
+            {
+                // Firefox: %LOCALAPPDATA%\Mozilla\Firefox\Profiles\<профиль>\cache2
+                var profilesRoot = Path.Combine(baseDir, "Mozilla", "Firefox", "Profiles");
+                if (Directory.Exists(profilesRoot))
+                {
+                    foreach (var profile in Directory.EnumerateDirectories(profilesRoot))
+                    {
+                        var cache2 = Path.Combine(profile, "cache2");
+                        if (Directory.Exists(cache2))
+                            yield return cache2;
+                    }
+                }
+                yield break;
+            }
+
+            string vendor, product;
+            if (string.Equals(p, ChromeCachePath, StringComparison.OrdinalIgnoreCase))
+            {
+                vendor = "Google";
+                product = "Chrome";
+            }
+            else if (string.Equals(p, EdgeCachePath, StringComparison.OrdinalIgnoreCase))
+            {
+                vendor = "Microsoft";
+                product = "Edge";
+            }
+            else
+            {
+                yield break;
+            }
+
+            var userData = Path.Combine(baseDir, vendor, product, "User Data");
+            if (!Directory.Exists(userData))
+                yield break;
+
+            foreach (var profile in EnumerateProfileDirs(userData))
+            {
+                foreach (var sub in BrowserCacheSubDirs)
+                {
+                    var dir = Path.Combine(profile, sub);
+                    if (Directory.Exists(dir))
+                        yield return dir;
+                }
+            }
+        }
+
+        /// <summary>Каталоги профилей Chromium: Default и Profile N.</summary>
+        private static IEnumerable<string> EnumerateProfileDirs(string userData)
+        {
+            foreach (var dir in Directory.EnumerateDirectories(userData))
+            {
+                var name = Path.GetFileName(dir);
+                if (string.Equals(name, "Default", StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith("Profile ", StringComparison.OrdinalIgnoreCase))
+                    yield return dir;
+            }
+        }
+
+        /// <summary>Накопитель итогов очистки «насовсем» одного или нескольких каталогов.</summary>
+        private sealed class CleanAccumulator
+        {
+            public long Remaining;
+            public int Failed;
+            public int Skipped;
+            public bool Denied;
+            public bool Cancelled;
+        }
+
+        /// <summary>
+        /// Ядро очистки «насовсем» одного каталога: обход с удалением (запись в манифест
+        /// только фактически удалённых) + снос пустых подпапок глубже-раньше.
+        /// Остаток при отмене измеряет вызывающий.
+        /// </summary>
+        private void CleanPermanentPath(string resolved, CancellationToken ct, DeletionManifest manifest, CleanAccumulator acc)
+        {
+            var walk = Walk(resolved, (file, length) =>
+            {
+                try
+                {
+                    File.Delete(file);
+                    manifest?.Record(file);
+                }
+                catch
+                {
+                    acc.Failed++;
+                    acc.Remaining += length;
+                }
+            }, ct);
+
+            acc.Skipped += walk.SkippedLinks;
+            if (walk.Denied)
+                acc.Denied = true;
+
+            if (walk.Cancelled)
+            {
+                acc.Cancelled = true;
+                return;
+            }
+
+            // Пустые подпапки тоже убираются, корень остаётся; ссылки в SubDirectories
+            // не входят — ни цель, ни сама ссылка не затрагиваются.
+            foreach (var sub in walk.SubDirectories.OrderByDescending(d => d.Length))
+            {
+                try
+                {
+                    Directory.Delete(sub, false);
+                }
+                catch
+                {
+                    // Несносимая папка (неснятый файл, блокировка) — считаем отказ (паритет v1.1)
+                    acc.Failed++;
+                }
+            }
+        }
+
         private TaskCleanResult CleanPermanent(int taskId, string resolved, CancellationToken ct)
         {
-            long remaining = 0;
-            int failedFiles = 0;
-
             using (var manifest = DeletionManifest.TryCreate(DeletionDirectory))
             {
-                var walk = Walk(resolved, (file, length) =>
-                {
-                    try
-                    {
-                        File.Delete(file);
-                        manifest?.Record(file); // только фактически удалённые — инкрементально
-                    }
-                    catch
-                    {
-                        failedFiles++;
-                        remaining += length;
-                    }
-                }, ct);
+                var acc = new CleanAccumulator();
+                CleanPermanentPath(resolved, ct, manifest, acc);
 
-                if (walk.Cancelled)
+                long remaining;
+                if (acc.Cancelled)
                 {
                     // Отмена: честный остаток — размер того, что фактически осталось на диске
                     var residual = Walk(resolved);
                     remaining = residual.Size;
                     if (residual.Denied)
-                        walk.Denied = true;
+                        acc.Denied = true;
                 }
                 else
                 {
-                    // Симметрично режиму корзины: пустые подпапки тоже убираются, корень остаётся.
-                    // Удаляем в порядке убывания длины пути — потомок всегда длиннее родителя,
-                    // поэтому к моменту удаления родитель уже пуст. Ссылки в SubDirectories
-                    // не входят: ни цель, ни сама ссылка не затрагиваются.
-                    foreach (var sub in walk.SubDirectories.OrderByDescending(d => d.Length))
-                    {
-                        try
-                        {
-                            Directory.Delete(sub, false);
-                        }
-                        catch
-                        {
-                            // Несносимая папка (неснятый файл, блокировка) — считаем отказ (паритет v1.1)
-                            failedFiles++;
-                        }
-                    }
+                    remaining = acc.Remaining;
                 }
 
                 return new TaskCleanResult
@@ -295,10 +446,55 @@ namespace CleanerProWPF.Services
                     TaskId = taskId,
                     Cleaned = true,
                     RemainingBytes = remaining,
-                    FailedFiles = failedFiles,
-                    SkippedLinks = walk.SkippedLinks,
-                    Denied = walk.Denied,
-                    Cancelled = walk.Cancelled
+                    FailedFiles = acc.Failed,
+                    SkippedLinks = acc.Skipped,
+                    Denied = acc.Denied,
+                    Cancelled = acc.Cancelled
+                };
+            }
+        }
+
+        /// <summary>Очистка кэша браузера: все профили за один сеанс, один манифест.</summary>
+        private TaskCleanResult CleanBrowserCache(int taskId, string pseudoPath, CancellationToken ct)
+        {
+            var dirs = GetBrowserCacheDirectories(pseudoPath).ToList();
+            using (var manifest = DeletionManifest.TryCreate(DeletionDirectory))
+            {
+                var acc = new CleanAccumulator();
+                foreach (var dir in dirs)
+                {
+                    CleanPermanentPath(dir, ct, manifest, acc);
+                    if (acc.Cancelled)
+                        break;
+                }
+
+                long remaining;
+                if (acc.Cancelled)
+                {
+                    // Отмена: остаток — фактическое содержимое всех кэш-каталогов после остановки
+                    remaining = 0;
+                    foreach (var dir in dirs)
+                    {
+                        var residual = Walk(dir);
+                        remaining += residual.Size;
+                        if (residual.Denied)
+                            acc.Denied = true;
+                    }
+                }
+                else
+                {
+                    remaining = acc.Remaining;
+                }
+
+                return new TaskCleanResult
+                {
+                    TaskId = taskId,
+                    Cleaned = true,
+                    RemainingBytes = remaining,
+                    FailedFiles = acc.Failed,
+                    SkippedLinks = acc.Skipped,
+                    Denied = acc.Denied,
+                    Cancelled = acc.Cancelled
                 };
             }
         }
@@ -371,8 +567,8 @@ namespace CleanerProWPF.Services
         {
             var resolved = ResolvePath(path);
 
-            // Опустошение корзины не считается опасным действием
-            if (IsRecycleBinTask(resolved))
+            // Опустошение корзины и кэши браузеров не считаются опасными действиями
+            if (IsBuiltInPseudoPath(resolved))
                 return false;
 
             if (string.IsNullOrWhiteSpace(resolved))
@@ -575,8 +771,8 @@ namespace CleanerProWPF.Services
             if (string.IsNullOrWhiteSpace(path))
                 return false;
 
-            // Корзина опустошается без повышения прав (v1.2 тикет 03)
-            if (IsRecycleBinTask(path))
+            // Корзина и кэши браузеров — без повышения прав (v1.2/v1.3)
+            if (IsBuiltInPseudoPath(path))
                 return false;
 
             var resolved = ResolvePath(path);
