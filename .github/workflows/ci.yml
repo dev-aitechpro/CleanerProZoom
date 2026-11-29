@@ -20,7 +20,32 @@ jobs:
         run: dotnet build CleanerProWPF/CleanerProWPF.csproj -c Release --nologo
 
       - name: Test
-        run: dotnet test CleanerProWPF.Tests/CleanerProWPF.Tests.csproj -c Release --nologo
+        run: dotnet test CleanerProWPF.Tests/CleanerProWPF.Tests.csproj -c Release --nologo --logger trx --results-directory TestResults
+
+      - name: Report failed tests
+        if: failure()
+        shell: pwsh
+        run: |
+          $trx = Get-ChildItem TestResults/*.trx -Recurse | Sort-Object LastWriteTime | Select-Object -Last 1
+          if ($trx) {
+            [xml]$x = Get-Content $trx.FullName
+            $failed = $x.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Failed' }
+            foreach ($f in $failed) {
+              $name = $f.testName
+              $msg = $f.Output.ErrorInfo.Message
+              if ($msg) { $msg = ($msg -replace "?
+", " | ") }
+              if ($msg -and $msg.Length -gt 400) { $msg = $msg.Substring(0, 400) }
+              Write-Output "::error title=FAILED TEST: $name::$msg"
+            }
+          }
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/**/*.trx
 
   # На тег v*: сборка инсталлятора и портативки скриптами v1.1,
   # артефакты прикрепляются к релизу.
