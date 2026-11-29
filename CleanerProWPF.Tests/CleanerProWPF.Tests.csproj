@@ -14,6 +14,12 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- Тесты работают с реальной ФС (junction, ACL, тысячи файлов) —
+		     без параллельности коллекций, чтобы исключить взаимное влияние -->
+		<None Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<ProjectReference Include="..\CleanerProWPF\CleanerProWPF.csproj" />
 	</ItemGroup>
 
