@@ -1,6 +1,6 @@
 # Спека: Cleaner Neurocode v1.3 — Возможности
 
-Status: ready-for-agent
+Status: resolved (все 3 тикета выполнены, 95/95 тестов)
 
 ## Problem Statement
 
