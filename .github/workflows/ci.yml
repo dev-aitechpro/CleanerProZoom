@@ -33,8 +33,7 @@ jobs:
             foreach ($f in $failed) {
               $name = $f.testName
               $msg = $f.Output.ErrorInfo.Message
-              if ($msg) { $msg = ($msg -replace "?
-", " | ") }
+              if ($msg) { $msg = $msg.Replace("`r", " ").Replace("`n", " | ") }
               if ($msg -and $msg.Length -gt 400) { $msg = $msg.Substring(0, 400) }
               Write-Output "::error title=FAILED TEST: $name::$msg"
             }
