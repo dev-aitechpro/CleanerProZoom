@@ -18,6 +18,8 @@ namespace CleanerProWPF.Services
             public bool Denied { get; init; }
             /// <summary>Путь не существует (например, папка удалена).</summary>
             public bool Missing { get; init; }
+            /// <summary>Сколько reparse-ссылок (junction, symlink, OneDrive) пропущено при обходе.</summary>
+            public int SkippedLinks { get; init; }
         }
 
     /// <summary>
@@ -29,6 +31,10 @@ namespace CleanerProWPF.Services
         public bool Cleaned { get; init; }
         public long RemainingBytes { get; init; }
         public int FailedFiles { get; init; }
+        /// <summary>Сколько reparse-ссылок (junction, symlink, OneDrive) пропущено при очистке.</summary>
+        public int SkippedLinks { get; init; }
+        /// <summary>Часть каталога нечитаема (нужны права администратора) — удалено не всё.</summary>
+        public bool Denied { get; init; }
     }
 
     /// <summary>
@@ -57,8 +63,21 @@ namespace CleanerProWPF.Services
             if (!Directory.Exists(resolved))
                 return new TaskAnalysisResult { TaskId = taskId, Size = 0, Failed = true, Missing = true };
 
-            var size = GetDirectorySize(resolved, out var failed, out var denied);
-            return new TaskAnalysisResult { TaskId = taskId, Size = size, Failed = failed, Denied = denied };
+            // Ссылка как сам путь: содержимое цели не перечисляется.
+            if (IsReparsePoint(resolved))
+                return new TaskAnalysisResult { TaskId = taskId, Size = 0, SkippedLinks = 1 };
+
+            var walk = Walk(resolved);
+            // Всё, что удалось прочитать, — считаем; «нужны права» только если нечитаемо всё
+            var denied = walk.Denied && walk.Size == 0;
+            return new TaskAnalysisResult
+            {
+                TaskId = taskId,
+                Size = walk.Size,
+                Failed = false,
+                Denied = denied,
+                SkippedLinks = walk.SkippedLinks
+            };
         }
 
         /// <summary>
@@ -72,6 +91,10 @@ namespace CleanerProWPF.Services
             if (!Directory.Exists(resolved))
                 return new TaskCleanResult { TaskId = taskId, Cleaned = false };
 
+            // Ссылка как сам путь: не заходим внутрь, цель остаётся нетронутой.
+            if (IsReparsePoint(resolved))
+                return new TaskCleanResult { TaskId = taskId, Cleaned = false, SkippedLinks = 1 };
+
             return permanent
                 ? CleanPermanent(taskId, resolved)
                 : CleanToRecycleBin(taskId, resolved);
@@ -81,33 +104,29 @@ namespace CleanerProWPF.Services
         {
             long remaining = 0;
             int failedFiles = 0;
-            var files = Directory.GetFiles(resolved, "*", SearchOption.AllDirectories);
-            foreach (var file in files)
+
+            var walk = Walk(resolved, (file, length) =>
             {
-                long length = 0;
                 try
                 {
-                    length = new FileInfo(file).Length;
                     File.Delete(file);
+                    return true;
                 }
                 catch
                 {
                     failedFiles++;
                     remaining += length;
+                    return false;
                 }
-            }
+            });
 
             // Симметрично режиму корзины: пустые подпапки тоже убираются, корень остаётся.
-            foreach (var subDir in Directory.GetDirectories(resolved))
+            // Удаляем в порядке убывания длины пути — потомок всегда длиннее родителя,
+            // поэтому к моменту удаления родитель уже пуст. Ссылки в SubDirectories
+            // не входят: ни цель, ни сама ссылка не затрагиваются.
+            foreach (var sub in walk.SubDirectories.OrderByDescending(d => d.Length))
             {
-                try
-                {
-                    Directory.Delete(subDir, true);
-                }
-                catch
-                {
-                    failedFiles++;
-                }
+                try { Directory.Delete(sub, false); } catch { }
             }
 
             return new TaskCleanResult
@@ -115,7 +134,9 @@ namespace CleanerProWPF.Services
                 TaskId = taskId,
                 Cleaned = true,
                 RemainingBytes = remaining,
-                FailedFiles = failedFiles
+                FailedFiles = failedFiles,
+                SkippedLinks = walk.SkippedLinks,
+                Denied = walk.Denied
             };
         }
 
@@ -123,10 +144,19 @@ namespace CleanerProWPF.Services
         {
             long remaining = 0;
             int failedFiles = 0;
+            int skippedLinks = 0;
+            bool denied = false;
 
             foreach (var entry in Directory.GetFileSystemEntries(resolved))
             {
-                var size = GetEntrySize(entry);
+                // Ссылка не удаляется (цель должна уцелеть) и учитывается отдельно.
+                if (IsReparsePoint(entry))
+                {
+                    skippedLinks++;
+                    continue;
+                }
+
+                var size = GetEntrySize(entry, ref denied);
                 if (!SendToRecycleBin(entry))
                 {
                     failedFiles++;
@@ -139,7 +169,9 @@ namespace CleanerProWPF.Services
                 TaskId = taskId,
                 Cleaned = true,
                 RemainingBytes = remaining,
-                FailedFiles = failedFiles
+                FailedFiles = failedFiles,
+                SkippedLinks = skippedLinks,
+                Denied = denied
             };
         }
 
@@ -211,19 +243,26 @@ namespace CleanerProWPF.Services
             return rootUri.IsBaseOf(candidateUri);
         }
 
-        private static long GetEntrySize(string entry)
+        /// <summary>
+        /// Размер элемента перед отправкой в корзину; папка — через единый обход
+        /// (reparse-ссылки не раскрываются, их содержимое не считается).
+        /// </summary>
+        private static long GetEntrySize(string entry, ref bool denied)
         {
             try
             {
                 var fi = new FileInfo(entry);
-                if (fi.Attributes.HasFlag(FileAttributes.Directory))
-                    return new DirectoryInfo(entry)
-                        .EnumerateFiles("*", SearchOption.AllDirectories)
-                        .Sum(f => { try { return f.Length; } catch { return 0L; } });
-                return fi.Length;
+                if (!fi.Attributes.HasFlag(FileAttributes.Directory))
+                    return fi.Length;
+
+                var walk = Walk(entry);
+                if (walk.Denied)
+                    denied = true;
+                return walk.Size;
             }
             catch
             {
+                denied = true;
                 return 0;
             }
         }
@@ -397,17 +436,29 @@ namespace CleanerProWPF.Services
             return path.Contains("%") ? Environment.ExpandEnvironmentVariables(path) : path;
         }
 
-        /// <summary>
-        /// Best-effort подсчёт: защищённые подпапки пропускаются (denied=true),
-        /// размер всего доступного считается.
-        /// </summary>
-        private static long GetDirectorySize(string path, out bool failed, out bool denied)
+        // ---------- Единый ручной обход каталогов (v1.2 тикет 01) ----------
+
+        private sealed class WalkStats
         {
-            long size = 0;
-            failed = false;
-            denied = false;
+            public long Size;
+            public int SkippedLinks;
+            public bool Denied;
+            public List<string> SubDirectories = new List<string>();
+        }
+
+        /// <summary>
+        /// Единый обход каталога (стек каталогов) — используется и Анализом, и Очисткой.
+        /// Элементы с атрибутом ReparsePoint (junction, symlink, OneDrive-плейсхолдер)
+        /// не перечисляются: цель ссылки не затрагивается, ссылка считается в SkippedLinks.
+        /// onFile — действие над каждым файлом (удаление при Очистке), возвращает успех;
+        /// null — только подсчёт размеров (Анализ). Каждый файл виден и при чтении,
+        /// и при действии, поэтому размеры и удаления согласованы.
+        /// </summary>
+        private static WalkStats Walk(string root, Func<string, long, bool> onFile = null)
+        {
+            var stats = new WalkStats();
             var stack = new Stack<string>();
-            stack.Push(path);
+            stack.Push(root);
             while (stack.Count > 0)
             {
                 var dir = stack.Pop();
@@ -415,28 +466,50 @@ namespace CleanerProWPF.Services
                 {
                     foreach (var file in Directory.EnumerateFiles(dir))
                     {
+                        var length = 0L;
                         try
                         {
-                            size += new FileInfo(file).Length;
+                            length = new FileInfo(file).Length;
                         }
                         catch { }
+                        stats.Size += length;
+                        if (onFile != null)
+                            onFile(file, length);
                     }
                     foreach (var sub in Directory.EnumerateDirectories(dir))
+                    {
+                        if (IsReparsePoint(sub))
+                        {
+                            stats.SkippedLinks++;
+                            continue;
+                        }
+                        stats.SubDirectories.Add(sub);
                         stack.Push(sub);
+                    }
                 }
                 catch (UnauthorizedAccessException)
                 {
-                    denied = true;
+                    stats.Denied = true;
                 }
                 catch
                 {
-                    denied = true;
+                    stats.Denied = true;
                 }
             }
-            // Всё, что удалось прочитать, — считаем; «нужны права» только если нечитаемо всё
-            if (size > 0)
-                denied = false;
-            return size;
+            return stats;
+        }
+
+        /// <summary>Junction, symlink, OneDrive-плейсхолдер — элемент с reparse-точкой.</summary>
+        private static bool IsReparsePoint(string path)
+        {
+            try
+            {
+                return File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 }
