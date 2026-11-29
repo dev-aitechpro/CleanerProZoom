@@ -54,12 +54,30 @@ namespace CleanerProWPF.Services
     /// </summary>
     public class CleaningService
     {
+        /// <summary>Псевдопуть встроенной Задачи очистки «Очистка корзины».</summary>
+        public const string RecycleBinPath = "recycle://";
+
+        /// <summary>Это путь встроенной задачи «Очистка корзины»?</summary>
+        public static bool IsRecycleBinTask(string path)
+        {
+            return string.Equals(path?.Trim(), RecycleBinPath, StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>
         /// Анализ: подсчёт размера содержимого пути без удаления.
         /// </summary>
         public TaskAnalysisResult Analyze(int taskId, string path)
         {
             var resolved = ResolvePath(path);
+
+            // Встроенная задача «Очистка корзины»: суммарный размер корзины текущего пользователя
+            if (IsRecycleBinTask(resolved))
+            {
+                if (TryReadRecycleBin(out var binBytes, out _))
+                    return new TaskAnalysisResult { TaskId = taskId, Size = binBytes };
+                return new TaskAnalysisResult { TaskId = taskId, Size = 0, Failed = true };
+            }
+
             if (!Directory.Exists(resolved))
                 return new TaskAnalysisResult { TaskId = taskId, Size = 0, Failed = true, Missing = true };
 
@@ -88,6 +106,16 @@ namespace CleanerProWPF.Services
         public TaskCleanResult Clean(int taskId, string path, bool permanent = true)
         {
             var resolved = ResolvePath(path);
+
+            // Встроенная задача «Очистка корзины»: опустошение без повышения прав,
+            // независимо от режима «насовсем/в корзину».
+            if (IsRecycleBinTask(resolved))
+            {
+                if (!EmptyRecycleBin())
+                    throw new InvalidOperationException("Не удалось опустошить корзину");
+                return new TaskCleanResult { TaskId = taskId, Cleaned = true, RemainingBytes = 0 };
+            }
+
             if (!Directory.Exists(resolved))
                 return new TaskCleanResult { TaskId = taskId, Cleaned = false };
 
@@ -191,6 +219,11 @@ namespace CleanerProWPF.Services
         public bool ClassifyDanger(string path)
         {
             var resolved = ResolvePath(path);
+
+            // Опустошение корзины не считается опасным действием
+            if (IsRecycleBinTask(resolved))
+                return false;
+
             if (string.IsNullOrWhiteSpace(resolved))
                 return true;
 
@@ -273,6 +306,60 @@ namespace CleanerProWPF.Services
             }
         }
 
+        /// <summary>
+        /// Метрики корзины текущего пользователя: суммарный размер и число элементов.
+        /// false — запрос не удался (честная ошибка, не «пустая корзина»).
+        /// </summary>
+        public bool TryReadRecycleBin(out long bytes, out int items)
+        {
+            bytes = 0;
+            items = 0;
+            try
+            {
+                var info = new SHQUERYRBINFO { cbSize = Marshal.SizeOf<SHQUERYRBINFO>() };
+                if (SHQueryRecycleBin(null, ref info) == 0)
+                {
+                    bytes = info.i64Size;
+                    items = (int)info.i64NumItems;
+                    return true;
+                }
+
+                // Резервный путь: суммируем фиксированные диски по одному
+                bool anyOk = false;
+                foreach (var drive in DriveInfo.GetDrives())
+                {
+                    if (drive.DriveType != DriveType.Fixed)
+                        continue;
+                    var driveInfo = new SHQUERYRBINFO { cbSize = Marshal.SizeOf<SHQUERYRBINFO>() };
+                    if (SHQueryRecycleBin(drive.Name, ref driveInfo) == 0)
+                    {
+                        bytes += driveInfo.i64Size;
+                        items += (int)driveInfo.i64NumItems;
+                        anyOk = true;
+                    }
+                }
+                return anyOk;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Опустошает корзину текущего пользователя; false — не удалось.</summary>
+        public bool EmptyRecycleBin()
+        {
+            try
+            {
+                const uint flags = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
+                return SHEmptyRecycleBin(IntPtr.Zero, null, flags) == 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         // ---------- Отправка в корзину (shell32, без внешних зависимостей) ----------
 
         private const uint FO_DELETE = 3;
@@ -280,6 +367,26 @@ namespace CleanerProWPF.Services
         private const ushort FOF_NOCONFIRMATION = 0x0010;
         private const ushort FOF_ALLOWUNDO = 0x0040;
         private const ushort FOF_NOERRORUI = 0x0400;
+
+        // ---------- Корзина: метрики и опустошение (shell32) ----------
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SHQUERYRBINFO
+        {
+            public int cbSize;
+            public long i64Size;
+            public long i64NumItems;
+        }
+
+        [DllImport("shell32.dll")]
+        private static extern int SHQueryRecycleBin(string pszRootPath, ref SHQUERYRBINFO pSHQueryRBInfo);
+
+        private const uint SHERB_NOCONFIRMATION = 0x00000001;
+        private const uint SHERB_NOPROGRESSUI = 0x00000002;
+        private const uint SHERB_NOSOUND = 0x00000004;
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern int SHEmptyRecycleBin(IntPtr hwnd, string pszRootPath, uint dwFlags);
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct SHFILEOPSTRUCT
@@ -315,6 +422,10 @@ namespace CleanerProWPF.Services
         public bool NeedsElevation(string path)
         {
             if (string.IsNullOrWhiteSpace(path))
+                return false;
+
+            // Корзина опустошается без повышения прав (v1.2 тикет 03)
+            if (IsRecycleBinTask(path))
                 return false;
 
             var resolved = ResolvePath(path);

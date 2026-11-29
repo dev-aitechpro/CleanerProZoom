@@ -114,10 +114,10 @@ namespace CleanerProWPF
             var iconColors = new[]
             {
                 "#3164fa", "#2ab674", "#8150eb", "#f59e0b",
-                "#2ab674", "#ef4444", "#14b8a6", "#f59e0b", "#8150eb"
+                "#2ab674", "#ef4444", "#14b8a6", "#f59e0b", "#8150eb", "#3164fa"
             };
 
-            var icons = new[] { "👤", "🖥️", "📦", "⚡", "👁️", "💻", "🌐", "📂", "🧹" };
+            var icons = new[] { "👤", "🖥️", "📦", "⚡", "👁️", "💻", "🌐", "📂", "🧹", "🗑️" };
 
             tasks = new List<TaskItem>
             {
@@ -165,7 +165,12 @@ namespace CleanerProWPF
                     Path = "cmd://cleanmgr",
                     Description = "Запуск встроенной утилиты очистки диска Windows",
                     Icon = icons[8], IconColor = iconColors[8],
-                    Status = "Готово к очистке", IsChecked = true, IsReady = true }
+                    Status = "Готово к очистке", IsChecked = true, IsReady = true },
+                new TaskItem { Id = 10, Name = "Очистка корзины",
+                    Path = CleaningService.RecycleBinPath,
+                    Description = "Опустошение корзины текущего пользователя",
+                    Icon = icons[9], IconColor = iconColors[9],
+                    Status = "ожидает анализа", IsChecked = true }
             };
 
             foreach (var t in tasks)
@@ -307,7 +312,9 @@ namespace CleanerProWPF
 
                 var pathText = new TextBlock
                 {
-                    Text = task.Path.StartsWith("cmd://") ? $"⚙️ {task.Path.Substring(5)}" : $"📂 {task.Path}",
+                    Text = task.Path.StartsWith("cmd://") ? $"⚙️ {task.Path.Substring(5)}"
+                        : CleaningService.IsRecycleBinTask(task.Path) ? "🗑️ Корзина Windows"
+                        : $"📂 {task.Path}",
                     FontSize = 12,
                     Foreground = new SolidColorBrush(Color.FromRgb(107, 150, 255)),
                     Cursor = System.Windows.Input.Cursors.Hand,
@@ -477,6 +484,11 @@ namespace CleanerProWPF
                         return;
                     System.Diagnostics.Process.Start("cmd", $"/c {cmd}");
                     MessageBox.Show($"Выполнено: {cmd}", "Информация", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else if (CleaningService.IsRecycleBinTask(path))
+                {
+                    // «Показать содержимое» — системная папка корзины в проводнике
+                    System.Diagnostics.Process.Start("explorer.exe", "shell:RecycleBinFolder");
                 }
                 else if (Directory.Exists(path))
                 {
