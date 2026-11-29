@@ -249,6 +249,48 @@ namespace CleanerProWPF.Services
             return (name ?? "").Trim().ToLowerInvariant();
         }
 
+        // ---------- Удаление остатков-файлов (v1.5 тикет 04) ----------
+
+        /// <summary>
+        /// Удаление папки-остатка ЦЕЛИКОМ: в корзину (permanent=false) или насовсем (permanent=true).
+        /// Реализация — делегирование в CleaningService: reparse-безопасный Walk, манифест
+        /// при «насовсем», корзина при обычном режиме; пустой корень после очистки сносится.
+        /// Отсутствующий путь — тихий отказ без исключения.
+        /// </summary>
+        public void DeleteLeftoverFiles(string path, bool permanent)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+                return;
+
+            var cleaning = new CleaningService();
+            cleaning.Clean(0, path, permanent); // содержимое (внутри — reparse-безопасность, цель ссылки не затрагивается)
+
+            // Ссылки внутри папки — часть остатка: удаляем саму ссылку (RemoveDirectory
+            // у reparse-точки не трогает цель), чтобы папка могла уйти целиком
+            try
+            {
+                foreach (var entry in Directory.EnumerateFileSystemEntries(path))
+                {
+                    try
+                    {
+                        if (new DirectoryInfo(entry).Attributes.HasFlag(FileAttributes.ReparsePoint))
+                            Directory.Delete(entry, false);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            try
+            {
+                Directory.Delete(path, false); // опустевший корень долой
+            }
+            catch
+            {
+                // корень занят (неснятый файл) — остаётся, честный остаток
+            }
+        }
+
         /// <summary>
         /// Разбор UninstallString: кавычки → exe + аргументы; без кавычек — exe до первого
         /// пробела, если такой файл существует (с пробой .exe), иначе вся строка целиком.

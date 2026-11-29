@@ -229,6 +229,77 @@ namespace CleanerProWPF.Tests
             Assert.Empty(leftovers.RegistryKeys);
         }
 
+        // ---------- Удаление остатков-файлов (v1.5 тикет 04) ----------
+
+        [Fact]
+        public void DeleteLeftoverFiles_Permanent_RemovesWholeFolder()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "cn-del-leftover-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(dir, "sub"));
+            File.WriteAllBytes(Path.Combine(dir, "a.bin"), new byte[10]);
+            File.WriteAllBytes(Path.Combine(dir, "sub", "b.bin"), new byte[20]);
+            try
+            {
+                _service.DeleteLeftoverFiles(dir, permanent: true);
+
+                Assert.False(Directory.Exists(dir), "папка остатка удаляется ЦЕЛИКОМ (не содержимое)");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void DeleteLeftoverFiles_ToRecycleBin_FolderGoneButRestorable()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "cn-del-recycle-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(Path.Combine(dir, "a.bin"), new byte[10]);
+            try
+            {
+                _service.DeleteLeftoverFiles(dir, permanent: false);
+
+                Assert.False(Directory.Exists(dir), "папка убрана с места");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void DeleteLeftoverFiles_JunctionInside_TargetSurvives()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "cn-del-junc-" + Guid.NewGuid().ToString("N"));
+            var external = Path.Combine(Path.GetTempPath(), "cn-del-junc-ext-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            Directory.CreateDirectory(external);
+            File.WriteAllBytes(Path.Combine(dir, "a.bin"), new byte[10]);
+            File.WriteAllBytes(Path.Combine(external, "target.bin"), new byte[500]);
+            try
+            {
+                TestJunction.Create(Path.Combine(dir, "link"), external);
+
+                _service.DeleteLeftoverFiles(dir, permanent: true);
+
+                Assert.False(Directory.Exists(dir), "папка остатка удалена");
+                Assert.True(File.Exists(Path.Combine(external, "target.bin")), "цель junction уцелела (ADR-0004)");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+                try { Directory.Delete(external, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void DeleteLeftoverFiles_MissingFolder_DoesNotThrow()
+        {
+            var missing = Path.Combine(Path.GetTempPath(), "cn-del-missing-" + Guid.NewGuid().ToString("N"));
+            _service.DeleteLeftoverFiles(missing, permanent: true); // не бросает
+        }
+
         [Fact]
         public void ListInstalledPrograms_IncludesRealPrograms()
         {

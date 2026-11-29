@@ -1351,6 +1351,8 @@ namespace CleanerProWPF
         {
             // Скан может пройти по крупным папкам — в фоне (паттерн TIC-04)
             var report = await System.Threading.Tasks.Task.Run(() => _uninstallService.FindLeftovers(program));
+            _leftoverProgram = program;
+            _leftoverReport = report;
 
             LeftoverTitle.Text = $"Остатки: {program.Name}";
             LeftoverFiles.ItemsSource = report.Files.Select(f => new LeftoverFileRow
@@ -1363,6 +1365,46 @@ namespace CleanerProWPF
             LeftoverFilesHeader.Visibility = report.Files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             LeftoverKeysHeader.Visibility = report.RegistryKeys.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             LeftoverPanel.Visibility = Visibility.Visible;
+        }
+
+        // ---------- Удаление остатков-файлов (v1.5 тикет 04) ----------
+
+        private InstalledProgram _leftoverProgram;
+        private UninstallService.LeftoverReport _leftoverReport;
+
+        private async void LeftoverDeleteRecycle_Click(object sender, RoutedEventArgs e)
+        {
+            await DeleteLeftovers(permanent: false);
+        }
+
+        private async void LeftoverDeletePermanent_Click(object sender, RoutedEventArgs e)
+        {
+            await DeleteLeftovers(permanent: true);
+        }
+
+        private async System.Threading.Tasks.Task DeleteLeftovers(bool permanent)
+        {
+            if (_leftoverProgram == null || _leftoverReport == null || _leftoverReport.Files.Count == 0)
+                return;
+
+            var confirm = MessageBox.Show(
+                permanent
+                    ? $"Удалить остатки «{_leftoverProgram.Name}» НАСОВСЕМ?\nФайлы будут стёрты без возможности восстановления."
+                    : $"Удалить остатки «{_leftoverProgram.Name}» в корзину?\nИх можно будет восстановить.",
+                "Удаление остатков", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (confirm != MessageBoxResult.Yes)
+                return;
+
+            var files = _leftoverReport.Files.Select(f => f.Path).ToList();
+            await System.Threading.Tasks.Task.Run(() =>
+            {
+                foreach (var path in files)
+                    _uninstallService.DeleteLeftoverFiles(path, permanent);
+            });
+
+            await ShowLeftovers(_leftoverProgram); // перескан — панель показывает фактический итог
+            MessageBox.Show("✅ Остатки удалены.", "Удаление остатков",
+                          MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         /// <summary>Dry-run «Показать, что будет удалено» для папки остатка (механика v1.2).</summary>
