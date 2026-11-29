@@ -15,6 +15,7 @@ namespace CleanerProWPF
     public partial class MainWindow : Window
     {
         private readonly CleaningService _cleaning = new CleaningService();
+        private readonly UninstallService _uninstallService = new UninstallService();
         private readonly SettingsStore _settingsStore = new SettingsStore();
         private readonly HistoryStore _historyStore = new HistoryStore();
         private readonly UpdateChecker _updateChecker = new UpdateChecker();
@@ -36,11 +37,15 @@ namespace CleanerProWPF
         private string _updateUrl;
         // Текущая тема интерфейса (v1.4 тикет 04)
         private string _currentTheme = "dark";
+        // Текущая секция навигации (v1.5 тикет 01): cleaning / programs
+        private string _currentSection = "cleaning";
+        private List<InstalledProgram> _allPrograms = new List<InstalledProgram>();
         private string _freeableLine;
 
         public MainWindow()
         {
             InitializeComponent();
+            LogoVersion.Text = "by Neurocode · v" + UpdateChecker.CurrentVersion().ToString(3);
             _ = CheckForUpdatesInBackground();
             if (!SystemParameters.ClientAreaAnimation)
             {
@@ -1126,6 +1131,87 @@ namespace CleanerProWPF
             UpdateSystemStatus();
 
             ThemeToggleBtn.Content = _currentTheme == "light" ? "🌙" : "☀️";
+        }
+
+        // ---------- Секция «Программы» (v1.5 тикет 01) ----------
+
+        /// <summary>Строка списка программ: DTO сервиса + форматированные поля для привязок.</summary>
+        public class ProgramRow
+        {
+            public InstalledProgram Program { get; init; }
+            public string Name => Program.Name;
+            public string Publisher => string.IsNullOrEmpty(Program.Publisher) ? "—" : Program.Publisher;
+            public string SizeText => Program.EstimatedSizeBytes > 0 ? CleaningService.FormatSize(Program.EstimatedSizeBytes) : "—";
+            public bool HasUninstaller => Program.HasUninstaller;
+            public Visibility NoUninstallerMark => Program.HasUninstaller ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void NavCleaning_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            SetSection("cleaning");
+        }
+
+        private void NavPrograms_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            SetSection("programs");
+        }
+
+        private void SetSection(string section)
+        {
+            if (_currentSection == section)
+                return;
+            _currentSection = section;
+
+            CleaningSection.Visibility = section == "cleaning" ? Visibility.Visible : Visibility.Collapsed;
+            ProgramsSection.Visibility = section == "programs" ? Visibility.Visible : Visibility.Collapsed;
+
+            NavCleaning.Background = section == "cleaning" ? ThemeBrush("BgAccentPanel") : Brushes.Transparent;
+            NavCleaning.BorderBrush = section == "cleaning" ? ThemeBrush("AccentBlue") : Brushes.Transparent;
+            NavPrograms.Background = section == "programs" ? ThemeBrush("BgAccentPanel") : Brushes.Transparent;
+            NavPrograms.BorderBrush = section == "programs" ? ThemeBrush("AccentBlue") : Brushes.Transparent;
+
+            if (section == "programs")
+                RefreshProgramsList();
+        }
+
+        private void ProgramsRefresh_Click(object sender, RoutedEventArgs e)
+        {
+            RefreshProgramsList();
+        }
+
+        private void ProgramsSearch_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            ProgramsSearchPlaceholder.Visibility = string.IsNullOrEmpty(ProgramsSearch.Text) ? Visibility.Visible : Visibility.Collapsed;
+            ApplyProgramsFilter();
+        }
+
+        private void RefreshProgramsList()
+        {
+            try
+            {
+                _allPrograms = _uninstallService.ListInstalledPrograms()
+                    .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Не удалось прочитать список программ:\n{ex.Message}", "Ошибка",
+                              MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            ApplyProgramsFilter();
+        }
+
+        private void ApplyProgramsFilter()
+        {
+            var filter = (ProgramsSearch.Text ?? "").Trim();
+            IEnumerable<InstalledProgram> filtered = _allPrograms;
+            if (filter.Length > 0)
+                filtered = filtered.Where(p => p.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                                            || p.Publisher.Contains(filter, StringComparison.OrdinalIgnoreCase));
+            ProgramsList.ItemsSource = filtered
+                .Select(p => new ProgramRow { Program = p })
+                .ToList();
         }
 
         private void MaximizeWindow_Click(object sender, RoutedEventArgs e)

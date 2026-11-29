@@ -76,16 +76,24 @@
                                            Margin="0,0,10,0" Width="40"/>
                                     <StackPanel>
                                         <TextBlock Text="CLEANER NEUROCODE" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="by Neurocode · v1.1" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,-2,0,0"/>
+                                        <TextBlock x:Name="LogoVersion" Text="by Neurocode" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,-2,0,0"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
 
                             <StackPanel>
-                                <Border Background="{DynamicResource BgAccentPanel}" BorderBrush="{DynamicResource AccentBlue}" BorderThickness="3,0,0,0" CornerRadius="12" Padding="12,16">
+                                <Border x:Name="NavCleaning" Background="{DynamicResource BgAccentPanel}" BorderBrush="{DynamicResource AccentBlue}" BorderThickness="3,0,0,0" CornerRadius="12" Padding="12,12"
+                                        Cursor="Hand" MouseLeftButtonDown="NavCleaning_Click">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="🖥️" Margin="0,0,14,0" FontSize="16"/>
                                         <TextBlock Text="Очистка Windows" FontSize="14" Foreground="{DynamicResource TextPrimary}" FontWeight="Medium"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border x:Name="NavPrograms" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" CornerRadius="12" Padding="12,12" Margin="0,6,0,0"
+                                        Cursor="Hand" MouseLeftButtonDown="NavPrograms_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="📦" Margin="0,0,14,0" FontSize="16"/>
+                                        <TextBlock Text="Программы" FontSize="14" Foreground="{DynamicResource TextPrimary}" FontWeight="Medium"/>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -131,7 +139,7 @@
 
                 <!-- Main Content -->
                 <Grid Grid.Column="1" Background="{DynamicResource BgBody}">
-                    <Grid Margin="28,24,28,20">
+                    <Grid x:Name="CleaningSection" Margin="28,24,28,20">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
@@ -378,9 +386,78 @@
                         </Grid>
 
                         <!-- Копирайт -->
-                        <TextBlock Grid.Row="4" Text="© 2026 Нейрокод (Dev_Ai Tech). Все права защищены." 
-                                   HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondary}" 
+                        <TextBlock Grid.Row="4" Text="© 2026 Нейрокод (Dev_Ai Tech). Все права защищены."
+                                   HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondary}"
                                    Margin="0,10,0,0"/>
+                    </Grid>
+
+                    <!-- Секция «Программы» (v1.5) -->
+                    <Grid x:Name="ProgramsSection" Visibility="Collapsed" Margin="28,24,28,20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Text="Программы"/>
+                            <TextBlock Grid.Column="1" FontSize="14" Foreground="{DynamicResource TextSecondary}"
+                                       VerticalAlignment="Center" Margin="16,0,0,0"
+                                       Text="Установленные на этом компьютере — деинсталляция штатным деинсталлятором и уборка остатков"/>
+                        </Grid>
+
+                        <Grid Grid.Row="1" Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="ProgramsSearch" Grid.Column="0"
+                                     Background="{DynamicResource BgPanel}" Foreground="{DynamicResource TextPrimary}"
+                                     BorderBrush="{DynamicResource BorderColor}" BorderThickness="1"
+                                     Padding="10,8" FontSize="13" CaretBrush="{DynamicResource TextPrimary}"
+                                     TextChanged="ProgramsSearch_TextChanged"/>
+                            <TextBlock x:Name="ProgramsSearchPlaceholder" Text="Поиск программы…" Margin="12,0,0,0" FontSize="13" Foreground="{DynamicResource TextSecondary}"
+                                       VerticalAlignment="Center" IsHitTestVisible="False"/>
+                            <Button x:Name="ProgramsRefresh" Grid.Column="1" Content="Обновить" Click="ProgramsRefresh_Click"
+                                    Background="{DynamicResource BgAccentPanel}" Foreground="{DynamicResource TextPrimary}"
+                                    BorderBrush="{DynamicResource BorderColor}" BorderThickness="1"
+                                    Padding="14,8" FontSize="13" Cursor="Hand" Margin="10,0,0,0"/>
+                        </Grid>
+
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="ProgramsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource TaskItemStyle}" Tag="{Binding}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="Medium"
+                                                               Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <TextBlock Text="{Binding Publisher}" FontSize="12"
+                                                                   Foreground="{DynamicResource TextSecondary}"/>
+                                                        <TextBlock Text="  ·  деинсталлятор отсутствует" FontSize="12"
+                                                                   Foreground="{DynamicResource AccentAmber}"
+                                                                   Visibility="{Binding NoUninstallerMark}"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding SizeText}" FontSize="14" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"
+                                                           HorizontalAlignment="Right"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </Grid>
                 </Grid>
             </Grid>
