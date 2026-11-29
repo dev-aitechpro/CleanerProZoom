@@ -158,7 +158,8 @@ namespace CleanerProWPF.Tests
 
         [Fact]
         public void SettingsStore_RepeatedSaves_EachLoadValid_NoTempLeftovers()
-        {            var store = new SettingsStore(SettingsPath());
+        {
+            var store = new SettingsStore(SettingsPath());
             for (int i = 0; i < 5; i++)
             {
                 var settings = new CleanerSettings();

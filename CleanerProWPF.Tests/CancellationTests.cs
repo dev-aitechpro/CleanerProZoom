@@ -93,6 +93,23 @@ namespace CleanerProWPF.Tests
         }
 
         [Fact]
+        public void Analyze_CancelledMidWalk_KeepsPartialSizes()
+        {
+            const int dirs = 3000;
+            for (int i = 0; i < dirs; i++)
+                WriteFile(Path.Combine("d" + i.ToString("D4"), "f.bin"), 1024);
+
+            using (var cts = new CancellationTokenSource())
+            {
+                cts.CancelAfter(150);
+                var result = _service.Analyze(1, _dir, cts.Token);
+
+                Assert.True(result.Cancelled);
+                Assert.True(result.Size > 0, "уже посчитанные размеры не теряются");
+            }
+        }
+
+        [Fact]
         public void Clean_FreshToken_NotCancelled()
         {
             WriteFile("a.bin", 100);

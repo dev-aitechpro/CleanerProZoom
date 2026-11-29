@@ -640,7 +640,7 @@ namespace CleanerProWPF
                 _scanCts = null;
 
                 MessageBox.Show(scanCancelled
-                    ? $"⏹ Анализ отменён.\nОбработано {scanResults.Count} задач — размеры зафиксированы"
+                    ? $"⏹ Анализ отменён.\nОбработано {scanResults.Count} задач, найдено {CleaningService.FormatSize(totalBytes)}"
                     : $"✅ Анализ завершён!\nНайдено {CleaningService.FormatSize(totalBytes)} для очистки",
                     "Результат анализа", MessageBoxButton.OK, MessageBoxImage.Information);
             });
@@ -763,6 +763,48 @@ namespace CleanerProWPF
 
             await System.Threading.Tasks.Task.Run(() =>
             {
+                // Разбор результатов повышенного работника (общий для обычного и отменённого пути)
+                void ProcessElevatedResults()
+                {
+                    List<TaskCleanResult> results = null;
+                    try
+                    {
+                        results = System.Text.Json.JsonSerializer.Deserialize<List<TaskCleanResult>>(File.ReadAllText(jobsPath + ElevatedCleanRunner.ResultsSuffix));
+                    }
+                    catch { }
+
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (results == null)
+                        {
+                            foreach (var task in elevated)
+                            {
+                                SetTaskStatus(task.Id, "⚠️ очистка не выполнена", Color.FromRgb(245, 158, 11));
+                                scanResults.Remove(task.Id); // размер неизвестен — из «можно освободить» исключаем
+                            }
+                            MarkFreeableSize();
+                            return;
+                        }
+
+                        foreach (var r in results)
+                        {
+                            var task = tasks.FirstOrDefault(t => t.Id == r.TaskId);
+                            if (task == null)
+                                continue;
+
+                            processed.Add(r.TaskId); // фактический итог работника не перезаписывается
+
+                            if (!r.Cleaned)
+                            {
+                                SetTaskStatus(task.Id, "требуются права администратора", Color.FromRgb(245, 158, 11));
+                                continue;
+                            }
+
+                            UpdateTaskCleanResult(task.Id, r);
+                        }
+                    });
+                }
+
                 foreach (var task in normal)
                 {
                     try
@@ -786,6 +828,9 @@ namespace CleanerProWPF
                             break;
                         }
 
+                        // Итерация завершена — фиксируем любой честный исход (успех, отказ, ссылка)
+                        processed.Add(task.Id);
+
                         if (!outcome.Cleaned)
                         {
                             // Путь сам оказался ссылкой (junction/symlink/OneDrive) — не молчим
@@ -794,11 +839,11 @@ namespace CleanerProWPF
                             continue;
                         }
 
-                        processed.Add(task.Id);
                         Dispatcher.Invoke(() => UpdateTaskCleanResult(task.Id, outcome));
                     }
                     catch (Exception ex)
                     {
+                        processed.Add(task.Id); // попытка была — статус ошибки не перезаписываем
                         Dispatcher.Invoke(() =>
                         {
                             MessageBox.Show($"Ошибка при очистке {task.Name}:\n{ex.Message}",
@@ -807,10 +852,16 @@ namespace CleanerProWPF
                     }
                 }
 
-                // Отмена: системные задачи не запускаем, незавершённое помечаем честно
                 if (cleanCancelled)
                 {
+                    // Повышенный работник мог быть уже запущен: дожидаемся и показываем фактический итог
+                    if (elevatedProc != null)
+                    {
+                        elevatedProc.WaitForExit();
+                        ProcessElevatedResults();
+                    }
                     Dispatcher.Invoke(() => MarkTasksCancelled(processed));
+                    try { File.Delete(jobsPath); File.Delete(jobsPath + ElevatedCleanRunner.ResultsSuffix); } catch { }
                     return;
                 }
 
@@ -831,42 +882,7 @@ namespace CleanerProWPF
                 }
 
                 elevatedProc.WaitForExit();
-
-                List<TaskCleanResult> results = null;
-                try
-                {
-                    results = System.Text.Json.JsonSerializer.Deserialize<List<TaskCleanResult>>(File.ReadAllText(jobsPath + ElevatedCleanRunner.ResultsSuffix));
-                }
-                catch { }
-
-                Dispatcher.Invoke(() =>
-                {
-                    if (results == null)
-                    {
-                        foreach (var task in elevated)
-                        {
-                            SetTaskStatus(task.Id, "⚠️ очистка не выполнена", Color.FromRgb(245, 158, 11));
-                            scanResults.Remove(task.Id); // размер неизвестен — из «можно освободить» исключаем
-                        }
-                        MarkFreeableSize();
-                        return;
-                    }
-
-                    foreach (var r in results)
-                    {
-                        var task = tasks.FirstOrDefault(t => t.Id == r.TaskId);
-                        if (task == null)
-                            continue;
-
-                        if (!r.Cleaned)
-                        {
-                            SetTaskStatus(task.Id, "требуются права администратора", Color.FromRgb(245, 158, 11));
-                            continue;
-                        }
-
-                        UpdateTaskCleanResult(task.Id, r);
-                    }
-                });
+                ProcessElevatedResults();
 
                 try { File.Delete(jobsPath); File.Delete(jobsPath + ElevatedCleanRunner.ResultsSuffix); } catch { }
             });
@@ -878,12 +894,15 @@ namespace CleanerProWPF
             _cleanCts?.Dispose();
             _cleanCts = null;
 
-            _settings.LastCleanUtc = DateTime.UtcNow;
-            SaveSettings();
+            if (!cleanCancelled)
+            {
+                _settings.LastCleanUtc = DateTime.UtcNow;
+                SaveSettings();
+            }
             MarkFreeableSize();
 
             var summary = cleanCancelled
-                ? "⏹ Очистка отменена.\nОбработанное зафиксировано, остальные задачи не выполнялись."
+                ? $"⏹ Очистка отменена.\nЗавершено задач: {processed.Count} из {normal.Count + elevated.Count}. Результаты — в статусах задач."
                 : (elevationAccepted
                     ? "✅ Очистка завершена!"
                     : (elevationFailure != null
@@ -894,10 +913,10 @@ namespace CleanerProWPF
             MessageBox.Show(summary, "Готово", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
-        /// <summary>Незавершённые задачи после отмены — честная пометка «⏹ отменено».</summary>
+        /// <summary>Незавершённые задачи после отмены — честная пометка «⏹ отменено». Только выбранные.</summary>
         private void MarkTasksCancelled(HashSet<int> processed)
         {
-            foreach (var task in tasks.Where(t => !processed.Contains(t.Id)))
+            foreach (var task in tasks.Where(t => t.IsChecked && !processed.Contains(t.Id)))
                 SetTaskStatus(task.Id, "⏹ отменено", Color.FromRgb(138, 148, 166));
         }
 
