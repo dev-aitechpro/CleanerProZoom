@@ -378,7 +378,7 @@ namespace CleanerProWPF.Services
             public long i64NumItems;
         }
 
-        [DllImport("shell32.dll")]
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         private static extern int SHQueryRecycleBin(string pszRootPath, ref SHQUERYRBINFO pSHQueryRBInfo);
 
         private const uint SHERB_NOCONFIRMATION = 0x00000001;
