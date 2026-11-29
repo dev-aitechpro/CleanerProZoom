@@ -15,6 +15,8 @@ namespace CleanerProWPF.Services
     {
         public List<CustomPathSetting> CustomPaths { get; set; } = new List<CustomPathSetting>();
         public DateTime? LastCleanUtc { get; set; }
+        /// <summary>Тема интерфейса: dark (по умолчанию) или light (v1.4 тикет 04).</summary>
+        public string Theme { get; set; } = "dark";
     }
 
     /// <summary>

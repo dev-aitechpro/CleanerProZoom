@@ -22,7 +22,7 @@
         <WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
 
-    <Border x:Name="RootBorder" Background="{StaticResource BgBody}" CornerRadius="20" BorderBrush="{StaticResource BorderSoft}" BorderThickness="1">
+    <Border x:Name="RootBorder" Background="{DynamicResource BgBody}" CornerRadius="20" BorderBrush="{DynamicResource BorderSoft}" BorderThickness="1">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="40"/>
@@ -30,7 +30,7 @@
             </Grid.RowDefinitions>
 
             <!-- Верхняя панель с кнопками управления окном (перетаскивание — WindowChrome) -->
-            <Border Grid.Row="0" x:Name="TitleBarBorder" Background="{StaticResource BgSidebar}" CornerRadius="20,20,0,0">
+            <Border Grid.Row="0" x:Name="TitleBarBorder" Background="{DynamicResource BgSidebar}" CornerRadius="20,20,0,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -41,14 +41,18 @@
                     <!-- Кнопки управления окном -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0"
                                 WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button x:Name="ThemeToggleBtn" Content="☀️" Click="ThemeToggle_Click"
+                                Background="Transparent" Foreground="{DynamicResource TextSecondary}"
+                                FontSize="14" Width="36" Height="36" Cursor="Hand" BorderThickness="0"
+                                ToolTip="Переключить тему"/>
                         <Button Content="─" Click="MinimizeWindow_Click"
-                                Background="Transparent" Foreground="{StaticResource TextSecondary}"
+                                Background="Transparent" Foreground="{DynamicResource TextSecondary}"
                                 FontSize="18" Width="36" Height="36" Cursor="Hand" BorderThickness="0"/>
                         <Button Content="▢" Click="MaximizeWindow_Click"
-                                Background="Transparent" Foreground="{StaticResource TextSecondary}"
+                                Background="Transparent" Foreground="{DynamicResource TextSecondary}"
                                 FontSize="14" Width="36" Height="36" Cursor="Hand" BorderThickness="0"/>
                         <Button Content="✕" Click="CloseWindow_Click"
-                                Background="Transparent" Foreground="{StaticResource TextSecondary}"
+                                Background="Transparent" Foreground="{DynamicResource TextSecondary}"
                                 FontSize="16" Width="36" Height="36" Cursor="Hand" BorderThickness="0"/>
                     </StackPanel>
                 </Grid>
@@ -62,39 +66,39 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Sidebar с логотипом -->
-                <Border Grid.Column="0" Background="{StaticResource BgSidebar}" BorderBrush="{StaticResource BorderColor}" BorderThickness="0,0,1,0">
+                <Border Grid.Column="0" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="0,0,1,0">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="20,16,16,20">
                             <!-- ЛОГОТИП – ЗДЕСЬ МЕНЯЕМ ЭМОДЗИ НА ИКОНКУ -->
-                            <Border Background="{StaticResource BgBody}" CornerRadius="12" Padding="16,14" Margin="0,0,0,16">
+                            <Border Background="{DynamicResource BgBody}" CornerRadius="12" Padding="16,14" Margin="0,0,0,16">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                     <!-- Вместо TextBlock с метлой ставим Image с иконкой -->
                                     <Image Source="pack://application:,,,/Resources/icon.ico"
                                            Margin="0,0,10,0" Width="40"/>
                                     <StackPanel>
-                                        <TextBlock Text="CLEANER NEUROCODE" FontSize="13" FontWeight="Bold" Foreground="{StaticResource TextPrimary}"/>
-                                        <TextBlock Text="by Neurocode · v1.1" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,-2,0,0"/>
+                                        <TextBlock Text="CLEANER NEUROCODE" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="by Neurocode · v1.1" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,-2,0,0"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
 
                             <StackPanel>
-                                <Border Background="{StaticResource BgAccentPanel}" BorderBrush="{StaticResource AccentBlue}" BorderThickness="3,0,0,0" CornerRadius="12" Padding="12,16">
+                                <Border Background="{DynamicResource BgAccentPanel}" BorderBrush="{DynamicResource AccentBlue}" BorderThickness="3,0,0,0" CornerRadius="12" Padding="12,16">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="🖥️" Margin="0,0,14,0" FontSize="16"/>
-                                        <TextBlock Text="Очистка Windows" FontSize="14" Foreground="{StaticResource TextPrimary}" FontWeight="Medium"/>
+                                        <TextBlock Text="Очистка Windows" FontSize="14" Foreground="{DynamicResource TextPrimary}" FontWeight="Medium"/>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
 
                             <!-- СТАТУС СИСТЕМЫ -->
-                            <Border Margin="0,16,0,12" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="16">
+                            <Border Margin="0,16,0,12" Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="16">
                                 <StackPanel x:Name="SystemStatusBox">
-                                    <TextBlock Text="Состояние системы" FontSize="12" Foreground="{StaticResource TextSecondary}"/>
-                                    <TextBlock Margin="0,2,0,0" FontSize="18" FontWeight="Bold" Foreground="{StaticResource AccentGreen}">
+                                    <TextBlock Text="Состояние системы" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBlock Margin="0,2,0,0" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentGreen}">
                                         <Run Text="🛡️ "/><Run Text="Отлично"/>
                                     </TextBlock>
-                                    <TextBlock Text="Система чиста и оптимизирована" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                                    <TextBlock Text="Система чиста и оптимизирована" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
                                 </StackPanel>
                             </Border>
 
@@ -104,14 +108,14 @@
                                         Tag="https://t.me/dev_aitech" Click="SocialButton_Click"
                                         Style="{StaticResource SocialButtonStyle}" Width="40" Height="36" Margin="0,0,8,0">
                                     <Path Data="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"
-                                          Fill="{StaticResource TextSecondary}" Width="18" Height="18" Stretch="Uniform"/>
+                                          Fill="{DynamicResource TextSecondary}" Width="18" Height="18" Stretch="Uniform"/>
                                 </Button>
                                 <Button AutomationProperties.Name="Boosty — поддержать автора" ToolTip="Boosty — поддержать автора"
                                         Tag="https://boosty.to/kpavels1997/donate" Click="SocialButton_Click"
                                         Style="{StaticResource SocialButtonStyle}" Width="40" Height="36" Margin="0,0,8,0">
                                     <Grid Width="18" Height="18">
-                                        <Ellipse Stroke="{StaticResource TextSecondary}" StrokeThickness="1.6"/>
-                                        <TextBlock Text="B" FontWeight="Bold" FontSize="12" Foreground="{StaticResource TextSecondary}"
+                                        <Ellipse Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.6"/>
+                                        <TextBlock Text="B" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextSecondary}"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Grid>
                                 </Button>
@@ -119,7 +123,7 @@
                                         Tag="https://github.com/dev-aitechpro" Click="SocialButton_Click"
                                         Style="{StaticResource SocialButtonStyle}" Width="40" Height="36">
                                     <Path Data="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
-                                          Fill="{StaticResource TextSecondary}" Width="18" Height="18" Stretch="Uniform"/>
+                                          Fill="{DynamicResource TextSecondary}" Width="18" Height="18" Stretch="Uniform"/>
                                 </Button>
                             </StackPanel>
                         </StackPanel>
@@ -127,7 +131,7 @@
                 </Border>
 
                 <!-- Main Content -->
-                <Grid Grid.Column="1" Background="{StaticResource BgBody}">
+                <Grid Grid.Column="1" Background="{DynamicResource BgBody}">
                     <Grid Margin="28,24,28,20">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -145,21 +149,21 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <TextBlock Grid.Column="0" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}">
+                            <TextBlock Grid.Column="0" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}">
                                 <Run Text="Очистка Windows"/>
                             </TextBlock>
 
-                            <TextBlock Grid.Column="1" FontSize="14" Foreground="{StaticResource TextSecondary}" 
+                            <TextBlock Grid.Column="1" FontSize="14" Foreground="{DynamicResource TextSecondary}" 
                                        VerticalAlignment="Center" Margin="16,0,0,0">
                                 Выберите категории для анализа и очистки системы
                             </TextBlock>
 
-                            <Border Grid.Column="2" Background="{StaticResource BgCard}" 
-                                    BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="16,8">
+                            <Border Grid.Column="2" Background="{DynamicResource BgCard}" 
+                                    BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="16,8">
                                 <StackPanel>
                                     <TextBlock x:Name="SelectedCount" Text="9 из 9" FontSize="18" FontWeight="Bold" 
-                                               Foreground="{StaticResource AccentBlue}" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="категорий выбрано" FontSize="12" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center"/>
+                                               Foreground="{DynamicResource AccentBlue}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="категорий выбрано" FontSize="12" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Border>
                         </Grid>
@@ -192,39 +196,39 @@
 
                                                 <Border Grid.Column="1" Width="44" Height="44" CornerRadius="10"
                                                         Margin="0,0,14,0" Background="{Binding IconBrush}">
-                                                    <Path Data="{Binding IconGeometry}" Fill="{StaticResource TextPrimary}"
+                                                    <Path Data="{Binding IconGeometry}" Fill="{DynamicResource TextPrimary}"
                                                           Width="22" Height="22" Stretch="Uniform"
                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Border>
 
                                                 <StackPanel Grid.Column="2" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="Medium"
-                                                               Foreground="{StaticResource TextPrimary}" Margin="0,0,0,2"/>
+                                                               Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,2"/>
                                                     <TextBlock Text="{Binding PathDisplay}" FontSize="12"
-                                                               Foreground="{StaticResource TextLink}" Cursor="Hand"
+                                                               Foreground="{DynamicResource TextLink}" Cursor="Hand"
                                                                TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"
                                                                MouseLeftButtonDown="TaskPathText_MouseDown"/>
                                                     <TextBlock Text="{Binding Description}" FontSize="12"
-                                                               Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0"/>
+                                                               Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
                                                     <TextBlock Text="⛔ удаляется насовсем, без корзины" FontSize="10"
-                                                               Foreground="{StaticResource AccentAmber}" Margin="0,2,0,0"
+                                                               Foreground="{DynamicResource AccentAmber}" Margin="0,2,0,0"
                                                                Visibility="{Binding ShowPermanentMark, Converter={StaticResource BoolToVisibility}}"/>
                                                 </StackPanel>
 
                                                 <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center"
                                                             Margin="0,0,12,0" MinWidth="100">
                                                     <TextBlock Text="{Binding SizeText}" FontSize="14" FontWeight="SemiBold"
-                                                               Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Right"/>
+                                                               Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right"/>
                                                     <TextBlock Text="{Binding StatusDisplay}" FontSize="11"
                                                                HorizontalAlignment="Right" Foreground="{Binding StatusBrush}"/>
                                                 </StackPanel>
 
-                                                <TextBlock Grid.Column="4" Text="›" FontSize="22" Foreground="{StaticResource TextSecondary}"
+                                                <TextBlock Grid.Column="4" Text="›" FontSize="22" Foreground="{DynamicResource TextSecondary}"
                                                            Cursor="Hand" VerticalAlignment="Center"
                                                            MouseLeftButtonDown="TaskPathText_MouseDown"/>
 
                                                 <Button Grid.Column="5" Content="✕" Width="26" Height="26"
-                                                        Background="Transparent" Foreground="{StaticResource TextSecondary}"
+                                                        Background="Transparent" Foreground="{DynamicResource TextSecondary}"
                                                         BorderThickness="0" Cursor="Hand" VerticalAlignment="Center"
                                                         FontSize="12" Margin="4,0,0,0"
                                                         Visibility="{Binding IsCustom, Converter={StaticResource BoolToVisibility}}"
@@ -255,13 +259,13 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <Button x:Name="AddFolderBtn" Content="📁 Добавить папку" Click="AddFolderBtn_Click"
-                                    Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1"
-                                    Foreground="{StaticResource TextSecondary}" Padding="14,8" FontSize="12" Cursor="Hand"
+                                    Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1"
+                                    Foreground="{DynamicResource TextSecondary}" Padding="14,8" FontSize="12" Cursor="Hand"
                                     VerticalAlignment="Center" Margin="0,0,12,0"/>
-                            <Border Grid.Column="1" Background="{StaticResource BgBody}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                            <Border Grid.Column="1" Background="{DynamicResource BgBody}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="8" Padding="12,8">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="💾" FontSize="16" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBlock x:Name="TotalSizeText" Text="Всего: 0 МБ" FontSize="12" Foreground="{StaticResource TextSecondary}"/>
+                                    <TextBlock x:Name="TotalSizeText" Text="Всего: 0 МБ" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                                 </StackPanel>
                             </Border>
                         </Grid>
@@ -275,21 +279,21 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <Border Grid.Column="0" Background="{StaticResource BgAccentPanel}" CornerRadius="50" Padding="12" Margin="0,0,16,0">
-                                <TextBlock Text="🔍" FontSize="20" Foreground="{StaticResource AccentBlue}"/>
+                            <Border Grid.Column="0" Background="{DynamicResource BgAccentPanel}" CornerRadius="50" Padding="12" Margin="0,0,16,0">
+                                <TextBlock Text="🔍" FontSize="20" Foreground="{DynamicResource AccentBlue}"/>
                             </Border>
 
                             <StackPanel Grid.Column="1" Orientation="Vertical" VerticalAlignment="Center">
                                 <TextBlock Text="Нажмите «АНАЛИЗ» для поиска ненужных файлов" 
-                                           FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
+                                           FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                 <TextBlock Text="Программа выполнит сканирование и покажет размер файлов для удаления" 
-                                           FontSize="12" Foreground="{StaticResource TextSecondary}"/>
+                                           FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                             </StackPanel>
 
                             <Button Grid.Column="2" x:Name="AnalyzeBtn"
                                     Margin="0,0,12,0"
                                     Click="AnalyzeBtn_Click"
-                                    Background="{StaticResource BgAccentPanel}"
+                                    Background="{DynamicResource BgAccentPanel}"
                                     BorderThickness="0"
                                     Cursor="Hand"
                                     Padding="24,12">
@@ -300,7 +304,7 @@
                                 </Button.Resources>
                                 <Button.Style>
                                     <Style TargetType="Button">
-                                        <Setter Property="Background" Value="{StaticResource BgAccentPanel}"/>
+                                        <Setter Property="Background" Value="{DynamicResource BgAccentPanel}"/>
                                         <Setter Property="Template">
                                             <Setter.Value>
                                                 <ControlTemplate TargetType="Button">
@@ -317,7 +321,7 @@
                                                             <Setter TargetName="border" Property="Background" Value="{StaticResource BgCardHover}"/>
                                                         </Trigger>
                                                         <Trigger Property="IsPressed" Value="True">
-                                                            <Setter TargetName="border" Property="Background" Value="{StaticResource BgCard}"/>
+                                                            <Setter TargetName="border" Property="Background" Value="{DynamicResource BgCard}"/>
                                                         </Trigger>
                                                     </ControlTemplate.Triggers>
                                                 </ControlTemplate>
@@ -326,13 +330,13 @@
                                     </Style>
                                 </Button.Style>
                                 <Button.Content>
-                                    <TextBlock x:Name="AnalyzeBtnText" Text="🔍 АНАЛИЗ" Foreground="{StaticResource TextLink}" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="AnalyzeBtnText" Text="🔍 АНАЛИЗ" Foreground="{DynamicResource TextLink}" FontSize="14" FontWeight="SemiBold"/>
                                 </Button.Content>
                             </Button>
 
                             <Button Grid.Column="3" x:Name="CleanBtn"
                                     Click="CleanBtn_Click"
-                                    Background="{StaticResource AccentGreen}"
+                                    Background="{DynamicResource AccentGreen}"
                                     BorderThickness="0"
                                     Cursor="Hand"
                                     Padding="24,12">
@@ -343,7 +347,7 @@
                                 </Button.Resources>
                                 <Button.Style>
                                     <Style TargetType="Button">
-                                        <Setter Property="Background" Value="{StaticResource AccentGreen}"/>
+                                        <Setter Property="Background" Value="{DynamicResource AccentGreen}"/>
                                         <Setter Property="Template">
                                             <Setter.Value>
                                                 <ControlTemplate TargetType="Button">
@@ -357,10 +361,10 @@
                                                     </Border>
                                                     <ControlTemplate.Triggers>
                                                         <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter TargetName="border" Property="Background" Value="{StaticResource AccentGreenHover}"/>
+                                                            <Setter TargetName="border" Property="Background" Value="{DynamicResource AccentGreenHover}"/>
                                                         </Trigger>
                                                         <Trigger Property="IsPressed" Value="True">
-                                                            <Setter TargetName="border" Property="Background" Value="{StaticResource AccentGreenHover}"/>
+                                                            <Setter TargetName="border" Property="Background" Value="{DynamicResource AccentGreenHover}"/>
                                                         </Trigger>
                                                     </ControlTemplate.Triggers>
                                                 </ControlTemplate>
@@ -369,14 +373,14 @@
                                     </Style>
                                 </Button.Style>
                                 <Button.Content>
-                                    <TextBlock x:Name="CleanBtnText" Text="🧹 ОЧИСТИТЬ" Foreground="{StaticResource BgBody}" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="CleanBtnText" Text="🧹 ОЧИСТИТЬ" Foreground="{DynamicResource BgBody}" FontSize="14" FontWeight="SemiBold"/>
                                 </Button.Content>
                             </Button>
                         </Grid>
 
                         <!-- Копирайт -->
                         <TextBlock Grid.Row="4" Text="© 2026 Нейрокод (Dev_Ai Tech). Все права защищены." 
-                                   HorizontalAlignment="Center" FontSize="11" Foreground="{StaticResource TextSecondary}" 
+                                   HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondary}" 
                                    Margin="0,10,0,0"/>
                     </Grid>
                 </Grid>

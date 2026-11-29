@@ -39,6 +39,15 @@ namespace CleanerProWPF
             }
 
             base.OnStartup(e);
+
+            // Сохранённая тема — до создания окна, без вспышки неправильных цветов
+            try
+            {
+                var savedTheme = new CleanerProWPF.Services.SettingsStore().Load().Theme;
+                CleanerProWPF.MainWindow.ApplyThemeDictionary(string.Equals(savedTheme, "light", StringComparison.OrdinalIgnoreCase) ? "light" : "dark");
+            }
+            catch { }
+
             var window = new MainWindow();
             window.Show();
         }
