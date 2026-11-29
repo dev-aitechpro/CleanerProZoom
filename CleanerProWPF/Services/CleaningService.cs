@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace CleanerProWPF.Services
 {
@@ -20,6 +21,8 @@ namespace CleanerProWPF.Services
             public bool Missing { get; init; }
             /// <summary>Сколько reparse-ссылок (junction, symlink, OneDrive) пропущено при обходе.</summary>
             public int SkippedLinks { get; init; }
+            /// <summary>Операция отменена пользователем (размер — обработанная часть).</summary>
+            public bool Cancelled { get; init; }
         }
 
     /// <summary>
@@ -35,6 +38,8 @@ namespace CleanerProWPF.Services
         public int SkippedLinks { get; init; }
         /// <summary>Часть каталога нечитаема (нужны права администратора) — удалено не всё.</summary>
         public bool Denied { get; init; }
+        /// <summary>Операция отменена пользователем: удалённое посчитано, остаток виден.</summary>
+        public bool Cancelled { get; init; }
     }
 
     /// <summary>
@@ -65,8 +70,9 @@ namespace CleanerProWPF.Services
 
         /// <summary>
         /// Анализ: подсчёт размера содержимого пути без удаления.
+        /// Отмена (ct) между файлами и каталогами возвращает обработанную часть (Cancelled=true).
         /// </summary>
-        public TaskAnalysisResult Analyze(int taskId, string path)
+        public TaskAnalysisResult Analyze(int taskId, string path, CancellationToken ct = default)
         {
             var resolved = ResolvePath(path);
 
@@ -85,7 +91,7 @@ namespace CleanerProWPF.Services
             if (IsReparsePoint(resolved))
                 return new TaskAnalysisResult { TaskId = taskId, Size = 0, SkippedLinks = 1 };
 
-            var walk = Walk(resolved);
+            var walk = Walk(resolved, null, ct);
             // Всё, что удалось прочитать, — считаем; «нужны права» только если нечитаемо всё
             var denied = walk.Denied && walk.Size == 0;
             return new TaskAnalysisResult
@@ -94,7 +100,8 @@ namespace CleanerProWPF.Services
                 Size = walk.Size,
                 Failed = false,
                 Denied = denied,
-                SkippedLinks = walk.SkippedLinks
+                SkippedLinks = walk.SkippedLinks,
+                Cancelled = walk.Cancelled
             };
         }
 
@@ -103,14 +110,16 @@ namespace CleanerProWPF.Services
         /// permanent=true — насовсем (кэши); permanent=false — в корзину (Свои пути по умолчанию).
         /// Возвращает остаток и число неудалённых файлов.
         /// </summary>
-        public TaskCleanResult Clean(int taskId, string path, bool permanent = true)
+        public TaskCleanResult Clean(int taskId, string path, bool permanent = true, CancellationToken ct = default)
         {
             var resolved = ResolvePath(path);
 
             // Встроенная задача «Очистка корзины»: опустошение без повышения прав,
-            // независимо от режима «насовсем/в корзину».
+            // независимо от режима «насовсем/в корзину». Отмена до начала — ничего не делаем.
             if (IsRecycleBinTask(resolved))
             {
+                if (ct.IsCancellationRequested)
+                    return new TaskCleanResult { TaskId = taskId, Cleaned = false, Cancelled = true };
                 if (!EmptyRecycleBin())
                     throw new InvalidOperationException("Не удалось опустошить корзину");
                 return new TaskCleanResult { TaskId = taskId, Cleaned = true, RemainingBytes = 0 };
@@ -124,11 +133,11 @@ namespace CleanerProWPF.Services
                 return new TaskCleanResult { TaskId = taskId, Cleaned = false, SkippedLinks = 1 };
 
             return permanent
-                ? CleanPermanent(taskId, resolved)
-                : CleanToRecycleBin(taskId, resolved);
+                ? CleanPermanent(taskId, resolved, ct)
+                : CleanToRecycleBin(taskId, resolved, ct);
         }
 
-        private TaskCleanResult CleanPermanent(int taskId, string resolved)
+        private TaskCleanResult CleanPermanent(int taskId, string resolved, CancellationToken ct)
         {
             long remaining = 0;
             int failedFiles = 0;
@@ -144,22 +153,31 @@ namespace CleanerProWPF.Services
                     failedFiles++;
                     remaining += length;
                 }
-            });
+            }, ct);
 
-            // Симметрично режиму корзины: пустые подпапки тоже убираются, корень остаётся.
-            // Удаляем в порядке убывания длины пути — потомок всегда длиннее родителя,
-            // поэтому к моменту удаления родитель уже пуст. Ссылки в SubDirectories
-            // не входят: ни цель, ни сама ссылка не затрагиваются.
-            foreach (var sub in walk.SubDirectories.OrderByDescending(d => d.Length))
+            if (walk.Cancelled)
             {
-                try
+                // Отмена: честный остаток — размер того, что фактически осталось на диске
+                var residual = Walk(resolved);
+                remaining = residual.Size;
+            }
+            else
+            {
+                // Симметрично режиму корзины: пустые подпапки тоже убираются, корень остаётся.
+                // Удаляем в порядке убывания длины пути — потомок всегда длиннее родителя,
+                // поэтому к моменту удаления родитель уже пуст. Ссылки в SubDirectories
+                // не входят: ни цель, ни сама ссылка не затрагиваются.
+                foreach (var sub in walk.SubDirectories.OrderByDescending(d => d.Length))
                 {
-                    Directory.Delete(sub, false);
-                }
-                catch
-                {
-                    // Несносимая папка (неснятый файл, блокировка) — считаем отказ (паритет v1.1)
-                    failedFiles++;
+                    try
+                    {
+                        Directory.Delete(sub, false);
+                    }
+                    catch
+                    {
+                        // Несносимая папка (неснятый файл, блокировка) — считаем отказ (паритет v1.1)
+                        failedFiles++;
+                    }
                 }
             }
 
@@ -170,30 +188,52 @@ namespace CleanerProWPF.Services
                 RemainingBytes = remaining,
                 FailedFiles = failedFiles,
                 SkippedLinks = walk.SkippedLinks,
-                Denied = walk.Denied
+                Denied = walk.Denied,
+                Cancelled = walk.Cancelled
             };
         }
 
-        private TaskCleanResult CleanToRecycleBin(int taskId, string resolved)
+        private TaskCleanResult CleanToRecycleBin(int taskId, string resolved, CancellationToken ct)
         {
             long remaining = 0;
             int failedFiles = 0;
             int skippedLinks = 0;
             bool denied = false;
+            bool cancelled = false;
 
-            foreach (var entry in Directory.GetFileSystemEntries(resolved))
+            var entries = Directory.GetFileSystemEntries(resolved);
+            for (int i = 0; i < entries.Length; i++)
             {
+                // Отмена между элементами: остаток — размер ещё не обработанных
+                if (ct.IsCancellationRequested)
+                {
+                    cancelled = true;
+                    for (int j = i; j < entries.Length; j++)
+                    {
+                        if (IsReparsePoint(entries[j]))
+                        {
+                            skippedLinks++;
+                            continue;
+                        }
+                        var (restSize, restDenied) = GetEntrySize(entries[j]);
+                        if (restDenied)
+                            denied = true;
+                        remaining += restSize;
+                    }
+                    break;
+                }
+
                 // Ссылка не удаляется (цель должна уцелеть) и учитывается отдельно.
-                if (IsReparsePoint(entry))
+                if (IsReparsePoint(entries[i]))
                 {
                     skippedLinks++;
                     continue;
                 }
 
-                var (size, entryDenied) = GetEntrySize(entry);
+                var (size, entryDenied) = GetEntrySize(entries[i]);
                 if (entryDenied)
                     denied = true;
-                if (!SendToRecycleBin(entry))
+                if (!SendToRecycleBin(entries[i]))
                 {
                     failedFiles++;
                     remaining += size;
@@ -207,7 +247,8 @@ namespace CleanerProWPF.Services
                 RemainingBytes = remaining,
                 FailedFiles = failedFiles,
                 SkippedLinks = skippedLinks,
-                Denied = denied
+                Denied = denied,
+                Cancelled = cancelled
             };
         }
 
@@ -560,6 +601,7 @@ namespace CleanerProWPF.Services
             public long Size;
             public int SkippedLinks;
             public bool Denied;
+            public bool Cancelled;
             public List<string> SubDirectories = new List<string>();
         }
 
@@ -570,19 +612,33 @@ namespace CleanerProWPF.Services
         /// ссылка считается в SkippedLinks.
         /// onFile — действие над каждым файлом (удаление при Очистке);
         /// null — только подсчёт размеров (Анализ).
+        /// ct проверяется между каталогами и файлами: отмена возвращает
+        /// частично собранную статистику (Cancelled=true), исключения нет.
         /// </summary>
-        private static WalkStats Walk(string root, Action<string, long> onFile = null)
+        private static WalkStats Walk(string root, Action<string, long> onFile = null, CancellationToken ct = default)
         {
             var stats = new WalkStats();
             var stack = new Stack<string>();
             stack.Push(root);
             while (stack.Count > 0)
             {
+                if (ct.IsCancellationRequested)
+                {
+                    stats.Cancelled = true;
+                    return stats;
+                }
+
                 var dir = stack.Pop();
                 try
                 {
                     foreach (var file in Directory.EnumerateFiles(dir))
                     {
+                        if (ct.IsCancellationRequested)
+                        {
+                            stats.Cancelled = true;
+                            return stats;
+                        }
+
                         var info = new FileInfo(file);
                         // Ссылка-файл (плейсхолдер OneDrive, symlink): не размер, не удаление
                         try

@@ -24,6 +24,11 @@ namespace CleanerProWPF
         private Dictionary<int, string> scanFailures = new Dictionary<int, string>();
         // Ссылки (junction/symlink/OneDrive), пропущенные при обходе, — для пометки в статусе
         private Dictionary<int, int> skippedLinks = new Dictionary<int, int>();
+        // Отменяемые операции (v1.2 тикет 04): повторный клик по активной кнопке отменяет
+        private bool _scanRunning;
+        private bool _cleanRunning;
+        private System.Threading.CancellationTokenSource _scanCts;
+        private System.Threading.CancellationTokenSource _cleanCts;
         private string _freeableLine;
 
         public MainWindow()
@@ -528,10 +533,21 @@ namespace CleanerProWPF
 
         private async void AnalyzeBtn_Click(object sender, RoutedEventArgs e)
         {
-            AnalyzeBtn.IsEnabled = false;
-            CleanBtn.IsEnabled = false;
-            AnalyzeBtnText.Text = "🔄 Сканирование...";
+            // Повторный клик во время анализа — отмена операции
+            if (_scanRunning)
+            {
+                _scanCts?.Cancel();
+                return;
+            }
 
+            _scanRunning = true;
+            _scanCts = new System.Threading.CancellationTokenSource();
+            var token = _scanCts.Token;
+
+            CleanBtn.IsEnabled = false;
+            AnalyzeBtnText.Text = "■ ОТМЕНА";
+
+            bool scanCancelled = false;
             await System.Threading.Tasks.Task.Run(() =>
             {
                 scanResults.Clear();
@@ -543,9 +559,15 @@ namespace CleanerProWPF
                 {
                     scanned++;
                     int progress = scanned;
-                    Dispatcher.Invoke(() => { AnalyzeBtnText.Text = $"🔄 {progress} из {toScan.Count}..."; });
+                    Dispatcher.Invoke(() => { AnalyzeBtnText.Text = $"■ ОТМЕНА ({progress} из {toScan.Count})"; });
 
-                    var scan = _cleaning.Analyze(task.Id, task.Path);
+                    var scan = _cleaning.Analyze(task.Id, task.Path, token);
+                    if (scan.Cancelled)
+                    {
+                        scanCancelled = true;
+                        break;
+                    }
+
                     scanResults[scan.TaskId] = scan.Size;
                     if (scan.SkippedLinks > 0)
                         skippedLinks[scan.TaskId] = scan.SkippedLinks;
@@ -599,6 +621,11 @@ namespace CleanerProWPF
                             }
                         }
                     }
+                    else if (scanCancelled && !task.IsReady)
+                    {
+                        // Незавершённые задачи честно помечаются как отменённые
+                        SetTaskStatus(task.Id, "⏹ отменено", Color.FromRgb(138, 148, 166));
+                    }
                 }
 
                 var totalBytes = scanResults.Values.Sum();
@@ -608,9 +635,14 @@ namespace CleanerProWPF
                 AnalyzeBtnText.Text = "🔍 АНАЛИЗ";
                 AnalyzeBtn.IsEnabled = true;
                 CleanBtn.IsEnabled = true;
+                _scanRunning = false;
+                _scanCts?.Dispose();
+                _scanCts = null;
 
-                MessageBox.Show($"✅ Анализ завершён!\nНайдено {CleaningService.FormatSize(totalBytes)} для очистки",
-                               "Результат анализа", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(scanCancelled
+                    ? $"⏹ Анализ отменён.\nОбработано {scanResults.Count} задач — размеры зафиксированы"
+                    : $"✅ Анализ завершён!\nНайдено {CleaningService.FormatSize(totalBytes)} для очистки",
+                    "Результат анализа", MessageBoxButton.OK, MessageBoxImage.Information);
             });
         }
 
@@ -658,6 +690,13 @@ namespace CleanerProWPF
 
         private async void CleanBtn_Click(object sender, RoutedEventArgs e)
         {
+            // Повторный клик во время очистки — отмена операции
+            if (_cleanRunning)
+            {
+                _cleanCts?.Cancel();
+                return;
+            }
+
             var selected = tasks.Where(t => t.IsChecked).ToList();
             if (!selected.Any())
             {
@@ -677,9 +716,15 @@ namespace CleanerProWPF
             if (result != MessageBoxResult.Yes)
                 return;
 
-            CleanBtn.IsEnabled = false;
+            _cleanRunning = true;
+            _cleanCts = new System.Threading.CancellationTokenSource();
+            var token = _cleanCts.Token;
+
             AnalyzeBtn.IsEnabled = false;
-            CleanBtnText.Text = "🧹 Очистка...";
+            CleanBtnText.Text = "■ ОТМЕНА";
+
+            bool cleanCancelled = false;
+            var processed = new HashSet<int>();
 
             bool elevationAccepted = false;
             string elevationFailure = null;
@@ -727,10 +772,20 @@ namespace CleanerProWPF
                             var cmd = task.Path.Replace("cmd://", "");
                             System.Diagnostics.Process.Start("cmd", $"/c {cmd}");
                             Dispatcher.Invoke(() => SetTaskStatus(task.Id, "✅ выполнено", Color.FromRgb(42, 182, 116)));
+                            processed.Add(task.Id);
                             continue;
                         }
 
-                        var outcome = _cleaning.Clean(task.Id, task.Path, task.Permanent);
+                        var outcome = _cleaning.Clean(task.Id, task.Path, task.Permanent, token);
+                        if (outcome.Cancelled)
+                        {
+                            // Обработанная часть уже зафиксирована честным статусом
+                            if (outcome.Cleaned)
+                                Dispatcher.Invoke(() => UpdateTaskCleanResult(task.Id, outcome));
+                            cleanCancelled = true;
+                            break;
+                        }
+
                         if (!outcome.Cleaned)
                         {
                             // Путь сам оказался ссылкой (junction/symlink/OneDrive) — не молчим
@@ -739,6 +794,7 @@ namespace CleanerProWPF
                             continue;
                         }
 
+                        processed.Add(task.Id);
                         Dispatcher.Invoke(() => UpdateTaskCleanResult(task.Id, outcome));
                     }
                     catch (Exception ex)
@@ -749,6 +805,13 @@ namespace CleanerProWPF
                                           "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
                         });
                     }
+                }
+
+                // Отмена: системные задачи не запускаем, незавершённое помечаем честно
+                if (cleanCancelled)
+                {
+                    Dispatcher.Invoke(() => MarkTasksCancelled(processed));
+                    return;
                 }
 
                 if (elevated.Count == 0)
@@ -811,19 +874,31 @@ namespace CleanerProWPF
             CleanBtnText.Text = "🧹 ОЧИСТИТЬ";
             CleanBtn.IsEnabled = true;
             AnalyzeBtn.IsEnabled = true;
+            _cleanRunning = false;
+            _cleanCts?.Dispose();
+            _cleanCts = null;
 
             _settings.LastCleanUtc = DateTime.UtcNow;
             SaveSettings();
             MarkFreeableSize();
 
-            var summary = elevationAccepted
-                ? "✅ Очистка завершена!"
-                : (elevationFailure != null
-                    ? "⚠️ Очистка завершена, но системные задачи не выполнены: не удалось запустить повышение прав."
-                    : (elevated.Count > 0
-                        ? "✅ Очистка завершена без системных задач — не подтверждены права администратора."
-                        : "✅ Очистка завершена!"));
+            var summary = cleanCancelled
+                ? "⏹ Очистка отменена.\nОбработанное зафиксировано, остальные задачи не выполнялись."
+                : (elevationAccepted
+                    ? "✅ Очистка завершена!"
+                    : (elevationFailure != null
+                        ? "⚠️ Очистка завершена, но системные задачи не выполнены: не удалось запустить повышение прав."
+                        : (elevated.Count > 0
+                            ? "✅ Очистка завершена без системных задач — не подтверждены права администратора."
+                            : "✅ Очистка завершена!")));
             MessageBox.Show(summary, "Готово", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        /// <summary>Незавершённые задачи после отмены — честная пометка «⏹ отменено».</summary>
+        private void MarkTasksCancelled(HashSet<int> processed)
+        {
+            foreach (var task in tasks.Where(t => !processed.Contains(t.Id)))
+                SetTaskStatus(task.Id, "⏹ отменено", Color.FromRgb(138, 148, 166));
         }
 
         private void UpdateTaskCleanResult(int taskId, TaskCleanResult outcome)
@@ -839,7 +914,12 @@ namespace CleanerProWPF
             if (sizeText != null) sizeText.Text = CleaningService.FormatSize(outcome.RemainingBytes);
 
             var linksSuffix = SkippedLinksSuffix(outcome.SkippedLinks);
-            if (outcome.FailedFiles > 0)
+            if (outcome.Cancelled)
+            {
+                // Отмена посреди очистки: удалённое посчитано, остаток виден
+                SetTaskStatus(taskId, "⏹ очищено частично" + linksSuffix, Color.FromRgb(245, 158, 11));
+            }
+            else if (outcome.FailedFiles > 0)
                 SetTaskStatus(taskId, $"⚠️ очищено частично ({outcome.FailedFiles} не удалено){linksSuffix}", Color.FromRgb(245, 158, 11));
             else if (outcome.Denied)
                 SetTaskStatus(taskId, $"⚠️ очищено частично (нужны права администратора){linksSuffix}", Color.FromRgb(245, 158, 11));
