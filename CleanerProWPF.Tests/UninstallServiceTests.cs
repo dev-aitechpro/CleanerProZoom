@@ -67,6 +67,50 @@ namespace CleanerProWPF.Tests
         }
 
         [Fact]
+        public void IsProgramGone_WithKey_False()
+        {
+            CreateTestEntry("gone1", "CN Ещё Тут");
+            var program = _service.ListInstalledPrograms().FirstOrDefault(p => p.Name == "CN Ещё Тут");
+            Assert.NotNull(program);
+
+            Assert.False(_service.IsProgramGone(program), "ключ на месте — деинсталляция не завершена");
+        }
+
+        [Fact]
+        public void IsProgramGone_AfterKeyDeleted_True()
+        {
+            var key = CreateTestEntry("gone2", "CN Уже Удалена");
+            var program = _service.ListInstalledPrograms().FirstOrDefault(p => p.Name == "CN Уже Удалена");
+            Assert.NotNull(program);
+            key.Close();
+
+            using var uninstall = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", writable: true);
+            uninstall.DeleteSubKeyTree(TestPrefix + "gone2");
+
+            Assert.True(_service.IsProgramGone(program), "запись исчезла — деинсталляция завершена");
+        }
+
+        [Fact]
+        public void LaunchUninstaller_CmdExit_ReturnsProcess()
+        {
+            var proc = _service.LaunchUninstaller("cmd /c exit");
+
+            Assert.NotNull(proc);
+            proc.WaitForExit(10000);
+        }
+
+        [Theory]
+        [InlineData("\"C:\\apps\\unins000.exe\" /S", "C:\\apps\\unins000.exe", "/S")]
+        [InlineData("MsiExec.exe /I{GUID}", "MsiExec.exe", "/I{GUID}")]
+        [InlineData("C:\\apps\\unins.exe", "C:\\apps\\unins.exe", "")]
+        public void SplitUninstallCommand_ParsesQuotesAndArgs(string input, string exe, string args)
+        {
+            var (parsedExe, parsedArgs) = UninstallService.SplitUninstallCommand(input);
+            Assert.Equal(exe, parsedExe);
+            Assert.Equal(args, parsedArgs);
+        }
+
+        [Fact]
         public void ListInstalledPrograms_IncludesRealPrograms()
         {
             var programs = _service.ListInstalledPrograms();

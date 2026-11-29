@@ -12,6 +12,10 @@ namespace CleanerProWPF.Services
     public class CleanupHistoryEntry
     {
         public DateTime TimeUtc { get; set; }
+        /// <summary>Тип записи: null (или «clean») — сеанс очистки; «uninstall» — деинсталляция программы.</summary>
+        public string Type { get; set; }
+        /// <summary>Имя деинсталлированной программы (для типа «uninstall»); null — очистка.</summary>
+        public string ProgramName { get; set; }
         /// <summary>Сколько задач было выбрано.</summary>
         public int Tasks { get; set; }
         /// <summary>Сколько задач завершилось (включая честные отказы).</summary>

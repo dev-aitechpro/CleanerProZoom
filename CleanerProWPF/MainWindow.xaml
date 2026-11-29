@@ -449,9 +449,19 @@
                                                                    Visibility="{Binding NoUninstallerMark}"/>
                                                     </StackPanel>
                                                 </StackPanel>
-                                                <TextBlock Grid.Column="1" Text="{Binding SizeText}" FontSize="14" FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"
-                                                           HorizontalAlignment="Right"/>
+                                                <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                            Margin="0,0,12,0" MinWidth="110">
+                                                    <Button Content="Деинсталлировать" Click="Deinstall_Click"
+                                                            IsEnabled="{Binding HasUninstaller}"
+                                                            Background="{DynamicResource BgAccentPanel}" Foreground="{DynamicResource TextPrimary}"
+                                                            BorderBrush="{DynamicResource BorderColor}" BorderThickness="1"
+                                                            Padding="10,5" FontSize="12" Cursor="Hand"
+                                                            HorizontalAlignment="Right"/>
+                                                    <TextBlock Text="{Binding SizeText}" FontSize="14" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right" Margin="0,6,0,0"/>
+                                                    <TextBlock Text="{Binding StatusText}" FontSize="11" HorizontalAlignment="Right"
+                                                               Foreground="{Binding StatusBrush}" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
                                             </Grid>
                                         </Border>
                                     </DataTemplate>

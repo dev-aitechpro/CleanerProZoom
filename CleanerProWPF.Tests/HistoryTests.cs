@@ -89,6 +89,28 @@ namespace CleanerProWPF.Tests
         }
 
         [Fact]
+        public void Append_UninstallType_PreservesFields()
+        {
+            var store = new HistoryStore(_path);
+            store.Append(new CleanupHistoryEntry
+            {
+                TimeUtc = DateTime.UtcNow,
+                Type = "uninstall",
+                ProgramName = "Firefox",
+                Tasks = 1,
+                Processed = 1,
+                Cancelled = false,
+                FreedBytes = null
+            });
+
+            var entries = new HistoryStore(_path).ReadLast(20);
+
+            Assert.Single(entries);
+            Assert.Equal("uninstall", entries[0].Type);
+            Assert.Equal("Firefox", entries[0].ProgramName);
+        }
+
+        [Fact]
         public void Append_CreatesDirectories()
         {
             var store = new HistoryStore(_path);

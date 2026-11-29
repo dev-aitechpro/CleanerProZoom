@@ -1,6 +1,7 @@
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
@@ -108,6 +109,81 @@ namespace CleanerProWPF.Services
             if (string.IsNullOrEmpty(program?.RegistryKeyPath))
                 return false;
             return !RegistryKeyExists(program.RegistryKeyPath);
+        }
+
+        /// <summary>
+        /// Запуск штатного деинсталлятора «как есть» (вендорский UI), интерактивно (ADR-0004).
+        /// Возвращает процесс; null — запуск не состоялся.
+        /// </summary>
+        public Process LaunchUninstaller(string uninstallString)
+        {
+            var (exe, args) = SplitUninstallCommand(uninstallString);
+            if (exe == null)
+                return null;
+            try
+            {
+                return Process.Start(new ProcessStartInfo
+                {
+                    FileName = exe,
+                    Arguments = args,
+                    UseShellExecute = true
+                });
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Разбор UninstallString: кавычки → exe + аргументы; без кавычек — exe до первого
+        /// пробела, если такой файл существует (с пробой .exe), иначе вся строка целиком.
+        /// </summary>
+        internal static (string Exe, string Args) SplitUninstallCommand(string uninstallString)
+        {
+            var s = uninstallString?.Trim() ?? "";
+            if (s.Length == 0)
+                return (null, null);
+
+            if (s[0] == '"')
+            {
+                var close = s.IndexOf('"', 1);
+                if (close > 1)
+                    return (s.Substring(1, close - 1), s.Substring(close + 1).TrimStart());
+            }
+
+            if (File.Exists(s))
+                return (s, "");
+
+            var space = s.IndexOf(' ');
+            if (space > 0)
+            {
+                var exe = s.Substring(0, space);
+                if (ExistsOnFilesystem(exe) || ExistsOnFilesystem(exe + ".exe"))
+                    return (exe, s.Substring(space + 1).TrimStart());
+            }
+
+            return (s, "");
+        }
+
+        /// <summary>Файл существует по абсолютному пути или в одном из каталогов PATH.</summary>
+        private static bool ExistsOnFilesystem(string fileName)
+        {
+            if (Path.IsPathRooted(fileName))
+                return File.Exists(fileName);
+            var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+            foreach (var dir in pathEnv.Split(';'))
+            {
+                if (string.IsNullOrWhiteSpace(dir))
+                    continue;
+                try
+                {
+                    if (File.Exists(Path.Combine(dir.Trim(), fileName)))
+                        return true;
+                }
+                catch { }
+            }
+            return false;
         }
 
         /// <summary>Существует ли ключ по пути вида «HKEY_CURRENT_USER\SOFTWARE\...».</summary>

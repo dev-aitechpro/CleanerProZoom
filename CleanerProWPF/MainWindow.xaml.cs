@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -349,6 +351,11 @@ namespace CleanerProWPF
                 var sb = new System.Text.StringBuilder();
                 foreach (var e in entries)
                 {
+                    if (e.Type == "uninstall")
+                    {
+                        sb.AppendLine($"{e.TimeUtc.ToLocalTime():dd.MM.yyyy HH:mm}  🧩 {e.ProgramName} — деинсталляция{(e.Cancelled ? " ⏹ не завершена" : " завершена")}");
+                        continue;
+                    }
                     var freed = e.FreedBytes != null ? CleaningService.FormatSize(e.FreedBytes.Value) : "—";
                     var mark = e.Cancelled ? " ⏹" : "";
                     sb.AppendLine($"{e.TimeUtc.ToLocalTime():dd.MM.yyyy HH:mm}  {freed.PadLeft(9)}  задач: {e.Processed}/{e.Tasks}{mark}");
@@ -356,7 +363,7 @@ namespace CleanerProWPF
                 listText = sb.ToString().TrimEnd();
             }
 
-            ShowInfoDialog("История очисток", listText, $"Последние {Math.Min(20, Math.Max(entries.Count, 0))} сеансов (⏹ — отменённый, «—» — объём неизвестен)");
+            ShowInfoDialog("История очисток и деинсталляций", listText, "Последние 20 записей (🧩 — деинсталляция, ⏹ — отменённое, «—» — объём неизвестен)");
         }
 
         /// <summary>Простой моноширинный диалог в тёмной теме (общий для истории и dry-run).</summary>
@@ -1135,8 +1142,8 @@ namespace CleanerProWPF
 
         // ---------- Секция «Программы» (v1.5 тикет 01) ----------
 
-        /// <summary>Строка списка программ: DTO сервиса + форматированные поля для привязок.</summary>
-        public class ProgramRow
+        /// <summary>Строка списка программ: DTO сервиса + статус деинсталляции с INPC (v1.5 тикет 02).</summary>
+        public class ProgramRow : ObservableObject
         {
             public InstalledProgram Program { get; init; }
             public string Name => Program.Name;
@@ -1144,6 +1151,42 @@ namespace CleanerProWPF
             public string SizeText => Program.EstimatedSizeBytes > 0 ? CleaningService.FormatSize(Program.EstimatedSizeBytes) : "—";
             public bool HasUninstaller => Program.HasUninstaller;
             public Visibility NoUninstallerMark => Program.HasUninstaller ? Visibility.Collapsed : Visibility.Visible;
+
+            private string _statusText = "";
+            public string StatusText
+            {
+                get { return _statusText; }
+                set { Set(ref _statusText, value); }
+            }
+
+            private string _statusColorKey = "TextSecondary";
+            public string StatusColorKey
+            {
+                get { return _statusColorKey; }
+                set
+                {
+                    if (Set(ref _statusColorKey, value))
+                        RaisePropertyChanged(nameof(StatusBrush));
+                }
+            }
+
+            public System.Windows.Media.Brush StatusBrush
+            {
+                get
+                {
+                    var brush = System.Windows.Application.Current?.TryFindResource(_statusColorKey) as System.Windows.Media.Brush;
+                    if (brush != null)
+                        return brush;
+                    var fallback = _statusColorKey == "AccentAmber" ? "#f59e0b" : _statusColorKey == "AccentGreen" ? "#2ab674" : "#8a94a6";
+                    return new System.Windows.Media.SolidColorBrush(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(fallback));
+                }
+            }
+
+            public void NotifyStatusBrushChanged()
+            {
+                RaisePropertyChanged(nameof(StatusBrush));
+            }
         }
 
         private void NavCleaning_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -1212,6 +1255,123 @@ namespace CleanerProWPF
             ProgramsList.ItemsSource = filtered
                 .Select(p => new ProgramRow { Program = p })
                 .ToList();
+        }
+
+        // ---------- Деинсталляция (v1.5 тикет 02) ----------
+
+        private enum DeinstallChoice { Wait, Done, Cancel }
+
+        private bool _deinstallRunning;
+
+        private async void Deinstall_Click(object sender, RoutedEventArgs e)
+        {
+            if (_deinstallRunning)
+            {
+                MessageBox.Show("Деинсталляция уже выполняется — дождитесь завершения.", "Деинсталляция",
+                              MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (((System.Windows.FrameworkElement)sender).DataContext is not ProgramRow row)
+                return;
+            var program = row.Program;
+            if (!program.HasUninstaller)
+                return;
+
+            _deinstallRunning = true;
+            row.StatusText = "деинсталляция выполняется…";
+            row.StatusColorKey = "TextSecondary";
+
+            Process proc = null;
+            try
+            {
+                proc = _uninstallService.LaunchUninstaller(program.UninstallString);
+            }
+            catch (Exception ex)
+            {
+                proc = null;
+                MessageBox.Show($"Не удалось запустить деинсталлятор:\n{ex.Message}", "Ошибка",
+                              MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+
+            if (proc == null)
+            {
+                row.StatusText = "⚠️ не удалось запустить деинсталлятор";
+                row.StatusColorKey = "AccentAmber";
+                _deinstallRunning = false;
+                return;
+            }
+
+            var completed = await System.Threading.Tasks.Task.Run(() => WaitDeinstallation(program, proc, row));
+
+            row.StatusText = completed ? "деинсталляция завершена" : "⚠️ деинсталляция не завершена";
+            row.StatusColorKey = completed ? "AccentGreen" : "AccentAmber";
+            _deinstallRunning = false;
+
+            _historyStore.Append(new CleanupHistoryEntry
+            {
+                TimeUtc = DateTime.UtcNow,
+                Type = "uninstall",
+                ProgramName = program.Name,
+                Tasks = 1,
+                Processed = 1,
+                Cancelled = !completed,
+                FreedBytes = null
+            });
+
+            MessageBox.Show(completed
+                    ? $"✅ Деинсталляция «{program.Name}» завершена."
+                    : "⚠️ Деинсталляция не завершена — остатки не предлагаются.",
+                "Деинсталляция", MessageBoxButton.OK, completed ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+
+        /// <summary>
+        /// Ожидание завершения деинсталляции (фон): выход процесса + исчезновение записи из
+        /// реестра (ADR-0004). Запись осталась — вопрос пользователю (ребут/вендорская особенность).
+        /// </summary>
+        private bool WaitDeinstallation(InstalledProgram program, Process proc, ProgramRow row)
+        {
+            proc?.WaitForExit();
+
+            for (int poll = 0; poll < 3; poll++)
+            {
+                if (_uninstallService.IsProgramGone(program))
+                    return true;
+                Thread.Sleep(2000);
+            }
+
+            while (true)
+            {
+                var choice = Dispatcher.Invoke(() => AskDeinstallationChoice(program.Name));
+                if (choice == DeinstallChoice.Cancel)
+                    return false;
+                if (choice == DeinstallChoice.Done)
+                    return true;
+
+                if (proc != null && !proc.HasExited)
+                    proc.WaitForExit();
+                for (int poll = 0; poll < 10; poll++)
+                {
+                    if (_uninstallService.IsProgramGone(program))
+                        return true;
+                    Thread.Sleep(2000);
+                }
+            }
+        }
+
+        private DeinstallChoice AskDeinstallationChoice(string name)
+        {
+            var result = MessageBox.Show(
+                $"Деинсталлятор «{name}» завершился, но запись программы всё ещё в реестре.\n\n" +
+                "Это бывает, когда деинсталлятор требует перезагрузку.\n\n" +
+                "Да — продолжить ожидание\nНет — считать деинсталляцию завершённой\nОтмена — прекратить",
+                "Деинсталляция", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            return result switch
+            {
+                MessageBoxResult.Yes => DeinstallChoice.Wait,
+                MessageBoxResult.No => DeinstallChoice.Done,
+                _ => DeinstallChoice.Cancel
+            };
         }
 
         private void MaximizeWindow_Click(object sender, RoutedEventArgs e)
@@ -1293,6 +1453,26 @@ namespace CleanerProWPF
         private static extern uint GetDpiForWindow(IntPtr hwnd);
     }
 
+    /// <summary>Базовый INPC для ViewModel строк (TaskItem, ProgramRow).</summary>
+    public abstract class ObservableObject : System.ComponentModel.INotifyPropertyChanged
+    {
+        protected bool Set<T>(ref T field, T value, [System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
+        {
+            if (System.Collections.Generic.EqualityComparer<T>.Default.Equals(field, value))
+                return false;
+            field = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(propertyName));
+            return true;
+        }
+
+        public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+
+        protected void RaisePropertyChanged(string propertyName)
+        {
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(propertyName));
+        }
+    }
+
     /// <summary>
     /// ViewModel строки задачи (v1.4 тикет 01): привязки в DataTemplate вместо
     /// процедурного рендера и Tag-lookup. Статические поля (Name, Path, …)
@@ -1300,7 +1480,7 @@ namespace CleanerProWPF
     /// VM не держит ссылок на экземпляры сервисов и UI; классификацию
     /// псевдопутей делает статическими хелперами CleaningService.
     /// </summary>
-    public class TaskItem : System.ComponentModel.INotifyPropertyChanged
+    public class TaskItem : ObservableObject
     {
         public int Id { get; set; }
         public string Name { get; set; } = "";
@@ -1348,7 +1528,7 @@ namespace CleanerProWPF
             set
             {
                 if (Set(ref _permanent, value))
-                    PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowPermanentMark)));
+                    RaisePropertyChanged(nameof(ShowPermanentMark));
             }
         }
 
@@ -1374,7 +1554,7 @@ namespace CleanerProWPF
             set
             {
                 if (Set(ref _statusColorKey, value))
-                    PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(StatusBrush)));
+                    RaisePropertyChanged(nameof(StatusBrush));
             }
         }
 
@@ -1398,7 +1578,7 @@ namespace CleanerProWPF
         /// <summary>Перекрасить статус после смены темы (v1.4 тикет 04).</summary>
         public void NotifyStatusBrushChanged()
         {
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(StatusBrush)));
+            RaisePropertyChanged(nameof(StatusBrush));
         }
 
         public bool ShowPermanentMark => IsCustom && _permanent;
@@ -1442,17 +1622,6 @@ namespace CleanerProWPF
                 }
             }
         }
-
-        private bool Set<T>(ref T field, T value, [System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
-        {
-            if (System.Collections.Generic.EqualityComparer<T>.Default.Equals(field, value))
-                return false;
-            field = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(propertyName));
-            return true;
-        }
-
-        public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
     }
 
 }
