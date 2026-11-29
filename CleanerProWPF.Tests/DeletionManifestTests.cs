@@ -96,7 +96,7 @@ namespace CleanerProWPF.Tests
             }
 
             Assert.True(File.Exists(Path.Combine(_dir, "a.bin")), "ничего не удалено");
-            Assert.Equal(0, ManifestPaths(_manifestDir).Length);
+            Assert.Empty(ManifestPaths(_manifestDir));
         }
 
         [Fact]

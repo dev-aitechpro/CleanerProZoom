@@ -82,7 +82,7 @@ namespace CleanerProWPF.Tests
                 var link = preview.Entries.Single(e => e.IsLink);
                 Assert.EndsWith("link", link.Path);
                 Assert.True(link.Size == 0);
-                Assert.Single(preview.Entries.Where(e => !e.IsLink));
+                Assert.Single(preview.Entries, e => !e.IsLink);
             }
             finally
             {
@@ -99,6 +99,32 @@ namespace CleanerProWPF.Tests
             Assert.Empty(preview.Entries);
             Assert.Equal(0, preview.TotalEntries);
             Assert.Equal(0, preview.TotalBytes);
+        }
+
+        [Fact]
+        public void EnumerateDeletions_LinkRoot_MarkedNotEntered()
+        {
+            var external = Path.Combine(Path.GetTempPath(), "cn-preview-root-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(external);
+            File.WriteAllBytes(Path.Combine(external, "target.bin"), new byte[500]);
+            try
+            {
+                TestJunction.Create(Path.Combine(_dir, "rootlink"), external);
+
+                var preview = _service.EnumerateDeletions(Path.Combine(_dir, "rootlink"));
+
+                Assert.False(preview.Failed);
+                Assert.Equal(1, preview.TotalEntries);
+                // цель ссылки не считается — она не будет удалена
+                Assert.Equal(0, preview.TotalBytes);
+                var link = Assert.Single(preview.Entries);
+                Assert.True(link.IsLink);
+                Assert.EndsWith("rootlink", link.Path);
+            }
+            finally
+            {
+                try { Directory.Delete(external, true); } catch { }
+            }
         }
 
         [Fact]

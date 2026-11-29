@@ -464,9 +464,10 @@ namespace CleanerProWPF
 
         // ---------- Dry-run: «Показать, что будет удалено» (v1.2 тикет 06) ----------
 
-        private void ShowDeletionPreview(TaskItem task)
+        private async void ShowDeletionPreview(TaskItem task)
         {
-            var preview = _cleaning.EnumerateDeletions(task.Path);
+            // Обход может быть долгим на большом дереве — считаем в фоне (паттерн TIC-04)
+            var preview = await System.Threading.Tasks.Task.Run(() => _cleaning.EnumerateDeletions(task.Path));
             if (preview.Missing)
             {
                 MessageBox.Show("Папка не найдена", "Показать, что будет удалено",
@@ -513,7 +514,7 @@ namespace CleanerProWPF
             {
                 Text = totals,
                 Margin = new Thickness(14, 8, 14, 10),
-                Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166))
+                Foreground = (Brush)FindResource("TextSecondary")
             };
 
             var grid = new Grid();

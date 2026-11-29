@@ -95,6 +95,8 @@ namespace CleanerProWPF.Services
 
                 var path = Path.Combine(dir, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + ".jsonl");
                 int suffix = 1;
+                // Гонка двух одновременных очисток в одну секунду: проигравший получает
+                // null-манифест молча — приемлемо, очистка важнее журнала
                 while (File.Exists(path))
                     path = Path.Combine(dir, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + $"-{suffix++}.jsonl");
 
@@ -143,8 +145,7 @@ namespace CleanerProWPF.Services
     /// </summary>
     public class DeletionPreview
     {
-        public System.Collections.Generic.List<DeletionPreviewEntry> Entries { get; init; } =
-            new System.Collections.Generic.List<DeletionPreviewEntry>();
+        public List<DeletionPreviewEntry> Entries { get; init; } = new List<DeletionPreviewEntry>();
         /// <summary>Общее число записей — даже если в списке только часть.</summary>
         public int TotalEntries { get; init; }
         /// <summary>Суммарный размер удаляемого — по всем записям, не только по списку.</summary>
@@ -719,7 +720,20 @@ namespace CleanerProWPF.Services
             if (!Directory.Exists(resolved))
                 return new DeletionPreview { Failed = true, Missing = true };
 
-            var entries = new System.Collections.Generic.List<DeletionPreviewEntry>();
+            // Ссылка как сам путь: не раскрываем — очистка её не трогает (симметрично Clean)
+            if (IsReparsePoint(resolved))
+            {
+                return new DeletionPreview
+                {
+                    Entries = new List<DeletionPreviewEntry>
+                    {
+                        new DeletionPreviewEntry { Path = resolved, IsLink = true }
+                    },
+                    TotalEntries = 1
+                };
+            }
+
+            var entries = new List<DeletionPreviewEntry>();
             int totalEntries = 0;
             long totalBytes = 0;
             var stack = new Stack<string>();
