@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        run: dotnet build CleanerProWPF/CleanerProWPF.csproj -c Release --nologo
+
+      - name: Test
+        run: dotnet test CleanerProWPF.Tests/CleanerProWPF.Tests.csproj -c Release --nologo
+
+  # На тег v*: сборка инсталлятора и портативки скриптами v1.1,
+  # артефакты прикрепляются к релизу.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-test
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+
+      - name: Build installer
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File installer/build-installer.ps1
+
+      - name: Build portable
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File Build-Portable.ps1
+
+      - name: Upload artifacts to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            installer/CleanerNeurocode_*_Setup.exe
+            CleanerNeurocode_*_Portable.zip
