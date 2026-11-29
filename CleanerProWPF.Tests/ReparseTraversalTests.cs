@@ -49,25 +49,6 @@ namespace CleanerProWPF.Tests
             File.WriteAllBytes(full, new byte[byteCount]);
         }
 
-        private static void MakeJunction(string link, string target)
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "cmd.exe",
-                Arguments = $"/c mklink /J \"{link}\" \"{target}\"",
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-            using (var process = Process.Start(psi))
-            {
-                var output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
-                if (!process.WaitForExit(10000))
-                    process.Kill();
-                Assert.True(Directory.Exists(link), $"junction не создалась: {output.Trim()}");
-            }
-        }
 
         // ---------- Анализ ----------
 
@@ -77,7 +58,7 @@ namespace CleanerProWPF.Tests
             File.WriteAllBytes(Path.Combine(_external, "target.bin"), new byte[123]);
             WriteInRoot("junk.bin", 100);
             WriteInRoot(Path.Combine("sub", "deep.bin"), 200);
-            MakeJunction(Path.Combine(_root, "link"), _external);
+            TestJunction.Create(Path.Combine(_root, "link"), _external);
 
             var result = _service.Analyze(1, _root);
 
@@ -91,7 +72,7 @@ namespace CleanerProWPF.Tests
         {
             WriteInRoot(Path.Combine("sub", "real.bin"), 50);
             File.WriteAllBytes(Path.Combine(_external, "target.bin"), new byte[123]);
-            MakeJunction(Path.Combine(_root, "sub", "link"), _external);
+            TestJunction.Create(Path.Combine(_root, "sub", "link"), _external);
 
             var result = _service.Analyze(1, _root);
 
@@ -120,7 +101,7 @@ namespace CleanerProWPF.Tests
             WriteInRoot("junk.bin", 100);
             WriteInRoot(Path.Combine("sub", "deep.bin"), 200);
             var junction = Path.Combine(_root, "link");
-            MakeJunction(junction, _external);
+            TestJunction.Create(junction, _external);
 
             var result = _service.Clean(1, _root, permanent: true);
 
@@ -208,7 +189,7 @@ namespace CleanerProWPF.Tests
             File.WriteAllBytes(externalFile, new byte[123]);
             WriteInRoot("junk.bin", 100);
             var junction = Path.Combine(_root, "link");
-            MakeJunction(junction, _external);
+            TestJunction.Create(junction, _external);
 
             var result = _service.Clean(1, _root, permanent: false);
 
@@ -226,7 +207,7 @@ namespace CleanerProWPF.Tests
         {
             File.WriteAllBytes(Path.Combine(_external, "target.bin"), new byte[123]);
             var junction = Path.Combine(_root, "link");
-            MakeJunction(junction, _external);
+            TestJunction.Create(junction, _external);
 
             var result = _service.Analyze(1, junction);
 
@@ -241,7 +222,7 @@ namespace CleanerProWPF.Tests
             var externalFile = Path.Combine(_external, "precious.bin");
             File.WriteAllBytes(externalFile, new byte[123]);
             var junction = Path.Combine(_root, "link");
-            MakeJunction(junction, _external);
+            TestJunction.Create(junction, _external);
 
             var result = _service.Clean(1, junction, permanent: true);
 

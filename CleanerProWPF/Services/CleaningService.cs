@@ -54,6 +54,82 @@ namespace CleanerProWPF.Services
     }
 
     /// <summary>
+    /// Одна запись манифеста удалений (JSONL): путь + время.
+    /// </summary>
+    public class DeletionManifestEntry
+    {
+        public string Path { get; set; }
+        public DateTime TimeUtc { get; set; }
+    }
+
+    /// <summary>
+    /// Инкрементальный JSONL-манифест удалений «насовсем» (v1.2 тикет 05):
+    /// каждая запись пишется сразу после удаления файла — отменённая или
+    /// частичная очистка фиксирует фактический итог. Сбой журнала
+    /// не роняет очистку (очистка важнее журнала).
+    /// </summary>
+    internal sealed class DeletionManifest : IDisposable
+    {
+        private readonly StreamWriter _writer;
+
+        private DeletionManifest(StreamWriter writer)
+        {
+            _writer = writer;
+        }
+
+        /// <summary>
+        /// Создаёт манифест; overrideDir — каталог для тестов,
+        /// null — стандартный каталог в профиле пользователя. null-результат — журнал недоступен.
+        /// </summary>
+        public static DeletionManifest TryCreate(string overrideDir)
+        {
+            try
+            {
+                var dir = string.IsNullOrEmpty(overrideDir)
+                    ? Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                        "Cleaner Neurocode",
+                        "deletions")
+                    : overrideDir;
+                Directory.CreateDirectory(dir);
+
+                var path = Path.Combine(dir, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + ".jsonl");
+                int suffix = 1;
+                while (File.Exists(path))
+                    path = Path.Combine(dir, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + $"-{suffix++}.jsonl");
+
+                var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+                return new DeletionManifest(new StreamWriter(stream, new System.Text.UTF8Encoding(false)));
+            }
+            catch
+            {
+                return null; // повреждённый/недоступный каталог не роняет очистку
+            }
+        }
+
+        /// <summary>Фиксирует один фактически удалённый путь (пишется и сбрасывается сразу).</summary>
+        public void Record(string path)
+        {
+            try
+            {
+                var entry = System.Text.Json.JsonSerializer.Serialize(
+                    new DeletionManifestEntry { Path = path, TimeUtc = DateTime.UtcNow });
+                _writer.WriteLine(entry);
+                _writer.Flush();
+            }
+            catch
+            {
+                // Очистка важнее журнала
+            }
+        }
+
+        public void Dispose()
+        {
+            try { _writer?.Dispose(); } catch { }
+        }
+    }
+
+    /// <summary>
     /// Один шов для логики Задач очистки: Анализ, Очистка, Состояние системы.
     /// Окно только вызывает методы и рисует результат.
     /// </summary>
@@ -137,60 +213,69 @@ namespace CleanerProWPF.Services
                 : CleanToRecycleBin(taskId, resolved, ct);
         }
 
+        /// <summary>Каталог манифеста удалений; null — стандартный в профиле. Переопределяется в тестах.</summary>
+        internal string DeletionDirectory { get; set; }
+
         private TaskCleanResult CleanPermanent(int taskId, string resolved, CancellationToken ct)
         {
             long remaining = 0;
             int failedFiles = 0;
 
-            var walk = Walk(resolved, (file, length) =>
+            using (var manifest = DeletionManifest.TryCreate(DeletionDirectory))
             {
-                try
-                {
-                    File.Delete(file);
-                }
-                catch
-                {
-                    failedFiles++;
-                    remaining += length;
-                }
-            }, ct);
-
-            if (walk.Cancelled)
-            {
-                // Отмена: честный остаток — размер того, что фактически осталось на диске
-                var residual = Walk(resolved);
-                remaining = residual.Size;
-            }
-            else
-            {
-                // Симметрично режиму корзины: пустые подпапки тоже убираются, корень остаётся.
-                // Удаляем в порядке убывания длины пути — потомок всегда длиннее родителя,
-                // поэтому к моменту удаления родитель уже пуст. Ссылки в SubDirectories
-                // не входят: ни цель, ни сама ссылка не затрагиваются.
-                foreach (var sub in walk.SubDirectories.OrderByDescending(d => d.Length))
+                var walk = Walk(resolved, (file, length) =>
                 {
                     try
                     {
-                        Directory.Delete(sub, false);
+                        File.Delete(file);
+                        manifest?.Record(file); // только фактически удалённые — инкрементально
                     }
                     catch
                     {
-                        // Несносимая папка (неснятый файл, блокировка) — считаем отказ (паритет v1.1)
                         failedFiles++;
+                        remaining += length;
+                    }
+                }, ct);
+
+                if (walk.Cancelled)
+                {
+                    // Отмена: честный остаток — размер того, что фактически осталось на диске
+                    var residual = Walk(resolved);
+                    remaining = residual.Size;
+                    if (residual.Denied)
+                        walk.Denied = true;
+                }
+                else
+                {
+                    // Симметрично режиму корзины: пустые подпапки тоже убираются, корень остаётся.
+                    // Удаляем в порядке убывания длины пути — потомок всегда длиннее родителя,
+                    // поэтому к моменту удаления родитель уже пуст. Ссылки в SubDirectories
+                    // не входят: ни цель, ни сама ссылка не затрагиваются.
+                    foreach (var sub in walk.SubDirectories.OrderByDescending(d => d.Length))
+                    {
+                        try
+                        {
+                            Directory.Delete(sub, false);
+                        }
+                        catch
+                        {
+                            // Несносимая папка (неснятый файл, блокировка) — считаем отказ (паритет v1.1)
+                            failedFiles++;
+                        }
                     }
                 }
-            }
 
-            return new TaskCleanResult
-            {
-                TaskId = taskId,
-                Cleaned = true,
-                RemainingBytes = remaining,
-                FailedFiles = failedFiles,
-                SkippedLinks = walk.SkippedLinks,
-                Denied = walk.Denied,
-                Cancelled = walk.Cancelled
-            };
+                return new TaskCleanResult
+                {
+                    TaskId = taskId,
+                    Cleaned = true,
+                    RemainingBytes = remaining,
+                    FailedFiles = failedFiles,
+                    SkippedLinks = walk.SkippedLinks,
+                    Denied = walk.Denied,
+                    Cancelled = walk.Cancelled
+                };
+            }
         }
 
         private TaskCleanResult CleanToRecycleBin(int taskId, string resolved, CancellationToken ct)

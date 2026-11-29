@@ -21,4 +21,8 @@
 	  <Resource Include="Resources\icon.ico" />
 	</ItemGroup>
 
+	<ItemGroup>
+	  <InternalsVisibleTo Include="CleanerProWPF.Tests" />
+	</ItemGroup>
+
 </Project>
