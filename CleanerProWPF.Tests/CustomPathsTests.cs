@@ -158,8 +158,7 @@ namespace CleanerProWPF.Tests
 
         [Fact]
         public void SettingsStore_RepeatedSaves_EachLoadValid_NoTempLeftovers()
-        {
-            var store = new SettingsStore(SettingsPath());
+        {            var store = new SettingsStore(SettingsPath());
             for (int i = 0; i < 5; i++)
             {
                 var settings = new CleanerSettings();
@@ -194,6 +193,22 @@ namespace CleanerProWPF.Tests
             }
 
             Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path), "*.tmp"));
+        }
+
+        [Fact]
+        public void SettingsStore_TargetDeleted_SaveRecreatesFile()
+        {
+            var store = new SettingsStore(SettingsPath());
+            var original = new CleanerSettings();
+            original.CustomPaths.Add(new CustomPathSetting { Path = "D:\\x", Permanent = true });
+            store.Save(original);
+            File.Delete(SettingsPath());
+
+            store.Save(new CleanerSettings());
+
+            var loaded = new SettingsStore(SettingsPath()).Load();
+            Assert.Empty(loaded.CustomPaths);
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(SettingsPath()), "*.tmp"));
         }
     }
 }
