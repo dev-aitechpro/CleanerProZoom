@@ -145,6 +145,60 @@ namespace CleanerProWPF.Tests
             Assert.False(Directory.Exists(Path.Combine(_root, "sub")), "пустые подпапки убираются (паритет v1.1)");
         }
 
+        [Fact]
+        public void CleanPermanent_LockedFileInSubdir_CountsFileAndDir()
+        {
+            var sub = Path.Combine(_root, "sub");
+            Directory.CreateDirectory(sub);
+            var lockedPath = Path.Combine(sub, "locked.bin");
+            File.WriteAllBytes(lockedPath, new byte[500]);
+
+            using (File.Open(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var result = _service.Clean(1, _root, permanent: true);
+
+                Assert.True(result.Cleaned);
+                Assert.True(File.Exists(lockedPath), "занятый файл остаётся");
+                Assert.True(Directory.Exists(sub), "подпапка с занятым файлом не сносится");
+                Assert.Equal(2, result.FailedFiles); // файл + несносимая папка (паритет v1.1)
+                Assert.Equal(500, result.RemainingBytes);
+            }
+        }
+
+        [Fact]
+        public void CleanPermanent_UnreadableSubdirectory_ReportsDenied()
+        {
+            WriteInRoot("free.bin", 10);
+            var sub = Path.Combine(_root, "locked-dir");
+            Directory.CreateDirectory(sub);
+
+            var denySid = System.Security.Principal.WindowsIdentity.GetCurrent().User;
+            var denyRule = new System.Security.AccessControl.FileSystemAccessRule(
+                denySid, System.Security.AccessControl.FileSystemRights.ListDirectory,
+                System.Security.AccessControl.AccessControlType.Deny);
+            var subInfo = new DirectoryInfo(sub);
+            var security = subInfo.GetAccessControl();
+            security.AddAccessRule(denyRule);
+            subInfo.SetAccessControl(security);
+            try
+            {
+                var result = _service.Clean(1, _root, permanent: true);
+
+                Assert.True(result.Denied, "нечитаемая подпапка — честный отказ в результате");
+                Assert.False(File.Exists(Path.Combine(_root, "free.bin")), "читаемая часть удаляется");
+            }
+            finally
+            {
+                // Папка могла быть снесена очисткой (пустая, DELETE-право не запрещено)
+                if (Directory.Exists(sub))
+                {
+                    var restored = new DirectoryInfo(sub).GetAccessControl();
+                    restored.RemoveAccessRuleSpecific(denyRule);
+                    new DirectoryInfo(sub).SetAccessControl(restored);
+                }
+            }
+        }
+
         // ---------- Очистка в корзину ----------
 
         [Fact]

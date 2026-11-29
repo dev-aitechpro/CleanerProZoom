@@ -110,13 +110,11 @@ namespace CleanerProWPF.Services
                 try
                 {
                     File.Delete(file);
-                    return true;
                 }
                 catch
                 {
                     failedFiles++;
                     remaining += length;
-                    return false;
                 }
             });
 
@@ -126,7 +124,15 @@ namespace CleanerProWPF.Services
             // не входят: ни цель, ни сама ссылка не затрагиваются.
             foreach (var sub in walk.SubDirectories.OrderByDescending(d => d.Length))
             {
-                try { Directory.Delete(sub, false); } catch { }
+                try
+                {
+                    Directory.Delete(sub, false);
+                }
+                catch
+                {
+                    // Несносимая папка (неснятый файл, блокировка) — считаем отказ (паритет v1.1)
+                    failedFiles++;
+                }
             }
 
             return new TaskCleanResult
@@ -156,7 +162,9 @@ namespace CleanerProWPF.Services
                     continue;
                 }
 
-                var size = GetEntrySize(entry, ref denied);
+                var (size, entryDenied) = GetEntrySize(entry);
+                if (entryDenied)
+                    denied = true;
                 if (!SendToRecycleBin(entry))
                 {
                     failedFiles++;
@@ -247,23 +255,21 @@ namespace CleanerProWPF.Services
         /// Размер элемента перед отправкой в корзину; папка — через единый обход
         /// (reparse-ссылки не раскрываются, их содержимое не считается).
         /// </summary>
-        private static long GetEntrySize(string entry, ref bool denied)
+        private static (long Size, bool Denied) GetEntrySize(string entry)
         {
             try
             {
                 var fi = new FileInfo(entry);
                 if (!fi.Attributes.HasFlag(FileAttributes.Directory))
-                    return fi.Length;
+                    return (fi.Length, false);
 
                 var walk = Walk(entry);
-                if (walk.Denied)
-                    denied = true;
-                return walk.Size;
+                return (walk.Size, walk.Denied);
             }
             catch
             {
-                denied = true;
-                return 0;
+                // Сбой чтения размера — не «нужны права»; корзина сама сообщит неудачу
+                return (0, false);
             }
         }
 
@@ -449,12 +455,12 @@ namespace CleanerProWPF.Services
         /// <summary>
         /// Единый обход каталога (стек каталогов) — используется и Анализом, и Очисткой.
         /// Элементы с атрибутом ReparsePoint (junction, symlink, OneDrive-плейсхолдер)
-        /// не перечисляются: цель ссылки не затрагивается, ссылка считается в SkippedLinks.
-        /// onFile — действие над каждым файлом (удаление при Очистке), возвращает успех;
-        /// null — только подсчёт размеров (Анализ). Каждый файл виден и при чтении,
-        /// и при действии, поэтому размеры и удаления согласованы.
+        /// не перечисляются и не удаляются: цель ссылки не затрагивается,
+        /// ссылка считается в SkippedLinks.
+        /// onFile — действие над каждым файлом (удаление при Очистке);
+        /// null — только подсчёт размеров (Анализ).
         /// </summary>
-        private static WalkStats Walk(string root, Func<string, long, bool> onFile = null)
+        private static WalkStats Walk(string root, Action<string, long> onFile = null)
         {
             var stats = new WalkStats();
             var stack = new Stack<string>();
@@ -466,10 +472,21 @@ namespace CleanerProWPF.Services
                 {
                     foreach (var file in Directory.EnumerateFiles(dir))
                     {
+                        var info = new FileInfo(file);
+                        // Ссылка-файл (плейсхолдер OneDrive, symlink): не размер, не удаление
+                        try
+                        {
+                            if (info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                            {
+                                stats.SkippedLinks++;
+                                continue;
+                            }
+                        }
+                        catch { }
                         var length = 0L;
                         try
                         {
-                            length = new FileInfo(file).Length;
+                            length = info.Length;
                         }
                         catch { }
                         stats.Size += length;

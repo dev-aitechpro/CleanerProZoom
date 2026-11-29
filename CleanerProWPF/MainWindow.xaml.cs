@@ -562,17 +562,17 @@ namespace CleanerProWPF
                             var failureKind = scanFailures.TryGetValue(task.Id, out var kind) ? kind : null;
                             if (failureKind == "denied")
                             {
-                                statusText.Text = "нужны права администратора";
+                                statusText.Text = "нужны права администратора" + linksSuffix;
                                 statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
                             }
                             else if (failureKind == "missing")
                             {
-                                statusText.Text = "папка не найдена";
+                                statusText.Text = "папка не найдена" + linksSuffix;
                                 statusText.Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166));
                             }
                             else if (failureKind == "error")
                             {
-                                statusText.Text = "⚠️ ошибка сканирования";
+                                statusText.Text = "⚠️ ошибка сканирования" + linksSuffix;
                                 statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
                             }
                             else if (size > 0)
@@ -720,7 +720,12 @@ namespace CleanerProWPF
 
                         var outcome = _cleaning.Clean(task.Id, task.Path, task.Permanent);
                         if (!outcome.Cleaned)
+                        {
+                            // Путь сам оказался ссылкой (junction/symlink/OneDrive) — не молчим
+                            if (outcome.SkippedLinks > 0)
+                                Dispatcher.Invoke(() => SetTaskStatus(task.Id, "⚠️ путь — ссылка, очистка пропущена", Color.FromRgb(245, 158, 11)));
                             continue;
+                        }
 
                         Dispatcher.Invoke(() => UpdateTaskCleanResult(task.Id, outcome));
                     }
