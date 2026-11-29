@@ -22,6 +22,8 @@ namespace CleanerProWPF
         private List<TaskItem> tasks = new List<TaskItem>();
         private Dictionary<int, long> scanResults = new Dictionary<int, long>();
         private Dictionary<int, string> scanFailures = new Dictionary<int, string>();
+        // Ссылки (junction/symlink/OneDrive), пропущенные при обходе, — для пометки в статусе
+        private Dictionary<int, int> skippedLinks = new Dictionary<int, int>();
         private string _freeableLine;
 
         public MainWindow()
@@ -522,6 +524,7 @@ namespace CleanerProWPF
             {
                 scanResults.Clear();
                 scanFailures.Clear();
+                skippedLinks.Clear();
                 var toScan = tasks.Where(t => !t.IsReady).ToList();
                 int scanned = 0;
                 foreach (var task in toScan)
@@ -532,7 +535,9 @@ namespace CleanerProWPF
 
                     var scan = _cleaning.Analyze(task.Id, task.Path);
                     scanResults[scan.TaskId] = scan.Size;
-                    if (scan.Failed)
+                    if (scan.SkippedLinks > 0)
+                        skippedLinks[scan.TaskId] = scan.SkippedLinks;
+                    if (scan.Failed || scan.Denied)
                         scanFailures[scan.TaskId] = scan.Denied ? "denied" : scan.Missing ? "missing" : "error";
                 }
             });
@@ -552,6 +557,8 @@ namespace CleanerProWPF
                         var statusText = FindStatusTextBlock(task.Id);
                         if (statusText != null && !task.IsReady)
                         {
+                            skippedLinks.TryGetValue(task.Id, out var links);
+                            var linksSuffix = SkippedLinksSuffix(links);
                             var failureKind = scanFailures.TryGetValue(task.Id, out var kind) ? kind : null;
                             if (failureKind == "denied")
                             {
@@ -570,12 +577,12 @@ namespace CleanerProWPF
                             }
                             else if (size > 0)
                             {
-                                statusText.Text = "можно очистить";
+                                statusText.Text = "можно очистить" + linksSuffix;
                                 statusText.Foreground = new SolidColorBrush(Color.FromRgb(42, 182, 116));
                             }
                             else
                             {
-                                statusText.Text = "чисто";
+                                statusText.Text = "чисто" + linksSuffix;
                                 statusText.Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166));
                             }
                         }
@@ -804,16 +811,48 @@ namespace CleanerProWPF
 
         private void UpdateTaskCleanResult(int taskId, TaskCleanResult outcome)
         {
+            // Нечитаем весь путь и ничего не удалено: размер не трогаем — фактический не известен.
+            if (outcome.Denied && outcome.FailedFiles == 0 && outcome.RemainingBytes == 0)
+            {
+                SetTaskStatus(taskId, "⚠️ очистка не выполнена (нужны права администратора)", Color.FromRgb(245, 158, 11));
+                return;
+            }
+
             var sizeText = FindSizeTextBlock(taskId);
             if (sizeText != null) sizeText.Text = CleaningService.FormatSize(outcome.RemainingBytes);
 
+            var linksSuffix = SkippedLinksSuffix(outcome.SkippedLinks);
             if (outcome.FailedFiles > 0)
-                SetTaskStatus(taskId, $"⚠️ очищено частично ({outcome.FailedFiles} не удалено)", Color.FromRgb(245, 158, 11));
+                SetTaskStatus(taskId, $"⚠️ очищено частично ({outcome.FailedFiles} не удалено){linksSuffix}", Color.FromRgb(245, 158, 11));
+            else if (outcome.Denied)
+                SetTaskStatus(taskId, $"⚠️ очищено частично (нужны права администратора){linksSuffix}", Color.FromRgb(245, 158, 11));
             else
-                SetTaskStatus(taskId, "✅ Очищено", Color.FromRgb(42, 182, 116));
+                SetTaskStatus(taskId, "✅ Очищено" + linksSuffix, Color.FromRgb(42, 182, 116));
 
             scanResults[taskId] = outcome.RemainingBytes;
             UpdateTotalSize();
+        }
+
+        /// <summary>Пометка «(N ссылок пропущено)» с русским согласованием (BRK-004).</summary>
+        private static string SkippedLinksSuffix(int count)
+        {
+            if (count <= 0)
+                return "";
+            return $" ({count} {Plural(count, "ссылка", "ссылки", "ссылок")} {Plural(count, "пропущена", "пропущены", "пропущено")})";
+        }
+
+        /// <summary>Согласование числительного с существительным: 1 ссылка, 2 ссылки, 5 ссылок.</summary>
+        private static string Plural(int n, string one, string few, string many)
+        {
+            var mod100 = n % 100;
+            if (mod100 >= 11 && mod100 <= 14)
+                return many;
+            var mod10 = n % 10;
+            if (mod10 == 1)
+                return one;
+            if (mod10 >= 2 && mod10 <= 4)
+                return few;
+            return many;
         }
 
         private void MarkFreeableSize()
