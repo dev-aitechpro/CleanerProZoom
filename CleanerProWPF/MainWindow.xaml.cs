@@ -16,6 +16,8 @@ namespace CleanerProWPF
     {
         private readonly CleaningService _cleaning = new CleaningService();
         private readonly SettingsStore _settingsStore = new SettingsStore();
+        private readonly HistoryStore _historyStore = new HistoryStore();
+        private readonly UpdateChecker _updateChecker = new UpdateChecker();
         private CleanerSettings _settings = new CleanerSettings();
         // Идентификаторы 1–9 заняты встроенными задачами; свои пути продолжают нумерацию с 10
         private int _nextCustomId = 10;
@@ -29,11 +31,15 @@ namespace CleanerProWPF
         private bool _cleanRunning;
         private System.Threading.CancellationTokenSource _scanCts;
         private System.Threading.CancellationTokenSource _cleanCts;
+        // Доступна новая версия (v1.3 тикет 03); null — показывать нечего
+        private string _updateLine;
+        private string _updateUrl;
         private string _freeableLine;
 
         public MainWindow()
         {
             InitializeComponent();
+            _ = CheckForUpdatesInBackground();
             if (!SystemParameters.ClientAreaAnimation)
             {
                 // MOT-011: анимации выключены в Windows — декоративный hover-scale кнопок не запускаем
@@ -105,6 +111,39 @@ namespace CleanerProWPF
                             Foreground = (Brush)FindResource("TextSecondary"),
                             Margin = new Thickness(0, 2, 0, 0)
                         });
+                    }
+
+                    var historyLink = new TextBlock
+                    {
+                        FontSize = 11,
+                        Margin = new Thickness(0, 4, 0, 0),
+                        Cursor = System.Windows.Input.Cursors.Hand
+                    };
+                    var historyRun = new Run("🕘 История очисток")
+                    {
+                        Foreground = new SolidColorBrush(Color.FromRgb(107, 150, 255)),
+                        TextDecorations = System.Windows.TextDecorations.Underline
+                    };
+                    historyLink.Inlines.Add(historyRun);
+                    historyLink.MouseLeftButtonDown += (s, e) => { e.Handled = true; ShowHistoryDialog(); };
+                    statusBox.Children.Add(historyLink);
+
+                    if (_updateLine != null)
+                    {
+                        var updateLink = new TextBlock
+                        {
+                            FontSize = 11,
+                            Margin = new Thickness(0, 4, 0, 0),
+                            Cursor = System.Windows.Input.Cursors.Hand
+                        };
+                        var updateRun = new Run(_updateLine)
+                        {
+                            Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11)),
+                            TextDecorations = System.Windows.TextDecorations.Underline
+                        };
+                        updateLink.Inlines.Add(updateRun);
+                        updateLink.MouseLeftButtonDown += (s, e) => { e.Handled = true; OpenExternal(_updateUrl); };
+                        statusBox.Children.Add(updateLink);
                     }
                 }
             }
@@ -472,6 +511,117 @@ namespace CleanerProWPF
             }
         }
 
+        // ---------- Проверка обновлений (v1.3 тикет 03) ----------
+
+        /// <summary>Фоновая проверка через 2 с после старта; неудача сети — тихо.</summary>
+        private async System.Threading.Tasks.Task CheckForUpdatesInBackground()
+        {
+            try
+            {
+                await System.Threading.Tasks.Task.Delay(2000);
+                var result = await System.Threading.Tasks.Task.Run(() => _updateChecker.CheckForUpdate());
+                if (result == null)
+                    return;
+
+                _updateLine = $"Доступна версия {result.Value.Latest} — открыть релиз";
+                _updateUrl = result.Value.Url;
+                UpdateSystemStatus();
+            }
+            catch
+            {
+                // Проверка не критична
+            }
+        }
+
+        // ---------- История очисток (v1.3 тикет 02) ----------
+
+        private void ShowHistoryDialog()
+        {
+            var entries = _historyStore.ReadLast(20);
+            string listText;
+            if (entries.Count == 0)
+            {
+                listText = "Пока нет очисток — история появится после первого сеанса.";
+            }
+            else
+            {
+                var sb = new System.Text.StringBuilder();
+                foreach (var e in entries)
+                {
+                    var freed = e.FreedBytes != null ? CleaningService.FormatSize(e.FreedBytes.Value) : "—";
+                    var mark = e.Cancelled ? " ⏹" : "";
+                    sb.AppendLine($"{e.TimeUtc.ToLocalTime():dd.MM.yyyy HH:mm}  {freed.PadLeft(9)}  задач: {e.Processed}/{e.Tasks}{mark}");
+                }
+                listText = sb.ToString().TrimEnd();
+            }
+
+            ShowInfoDialog("История очисток", listText, $"Последние {Math.Min(20, Math.Max(entries.Count, 0))} сеансов (⏹ — отменённый, «—» — объём неизвестен)");
+        }
+
+        /// <summary>Простой моноширинный диалог в тёмной теме (общий для истории и dry-run).</summary>
+        private void ShowInfoDialog(string title, string listText, string footer)
+        {
+            var list = new TextBox
+            {
+                Text = listText,
+                IsReadOnly = true,
+                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                FontSize = 12,
+                BorderThickness = new Thickness(0),
+                Background = System.Windows.Media.Brushes.Transparent,
+                Foreground = new SolidColorBrush(Color.FromRgb(220, 226, 235)),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Padding = new Thickness(12, 10, 12, 4)
+            };
+
+            var footerText = new TextBlock
+            {
+                Text = footer,
+                Margin = new Thickness(14, 8, 14, 10),
+                Foreground = (Brush)FindResource("TextSecondary")
+            };
+
+            var grid = new Grid();
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(list, 0);
+            Grid.SetRow(footerText, 1);
+            grid.Children.Add(list);
+            grid.Children.Add(footerText);
+
+            var dialog = new Window
+            {
+                Title = title,
+                Owner = this,
+                Width = 760,
+                Height = 500,
+                MinWidth = 560,
+                MinHeight = 320,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Background = new SolidColorBrush(Color.FromRgb(0x17, 0x1F, 0x2E)),
+                Content = grid
+            };
+            dialog.ShowDialog();
+        }
+
+        /// <summary>Открыть внешний адрес (ссылки на релиз, соцсети).</summary>
+        private void OpenExternal(string url)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = url,
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Не удалось открыть ссылку: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
         private void UpdateSelectedCount()
         {
             var total = tasks.Count;
@@ -513,48 +663,7 @@ namespace CleanerProWPF
             if (preview.TotalEntries > preview.Entries.Count)
                 totals += $", показаны первые {preview.Entries.Count}";
 
-            var list = new TextBox
-            {
-                Text = listText,
-                IsReadOnly = true,
-                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
-                FontSize = 12,
-                BorderThickness = new Thickness(0),
-                Background = System.Windows.Media.Brushes.Transparent,
-                Foreground = new SolidColorBrush(Color.FromRgb(220, 226, 235)),
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Padding = new Thickness(12, 10, 12, 4)
-            };
-
-            var totalsText = new TextBlock
-            {
-                Text = totals,
-                Margin = new Thickness(14, 8, 14, 10),
-                Foreground = (Brush)FindResource("TextSecondary")
-            };
-
-            var grid = new Grid();
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Grid.SetRow(list, 0);
-            Grid.SetRow(totalsText, 1);
-            grid.Children.Add(list);
-            grid.Children.Add(totalsText);
-
-            var dialog = new Window
-            {
-                Title = $"Что будет удалено — {task.Name}",
-                Owner = this,
-                Width = 760,
-                Height = 500,
-                MinWidth = 560,
-                MinHeight = 320,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Background = new SolidColorBrush(Color.FromRgb(0x17, 0x1F, 0x2E)),
-                Content = grid
-            };
-            dialog.ShowDialog();
+            ShowInfoDialog($"Что будет удалено — {task.Name}", listText, totals);
         }
 
         private void UpdateTotalSize()
@@ -818,6 +927,10 @@ namespace CleanerProWPF
             _cleanCts = new System.Threading.CancellationTokenSource();
             var token = _cleanCts.Token;
 
+            // История: снимок размеров «до» — освободившееся считается только по известным
+            var beforeSizes = new Dictionary<int, long>(scanResults);
+            var freedPairs = new List<KeyValuePair<long?, long>>();
+
             AnalyzeBtn.IsEnabled = false;
             CleanBtnText.Text = "■ ОТМЕНА";
 
@@ -899,6 +1012,9 @@ namespace CleanerProWPF
                             }
 
                             UpdateTaskCleanResult(task.Id, r);
+                            freedPairs.Add(new KeyValuePair<long?, long>(
+                                beforeSizes.TryGetValue(r.TaskId, out var beforeElev) ? (long?)beforeElev : null,
+                                r.RemainingBytes));
                         }
                     });
                 }
@@ -913,6 +1029,7 @@ namespace CleanerProWPF
                             System.Diagnostics.Process.Start("cmd", $"/c {cmd}");
                             Dispatcher.Invoke(() => SetTaskStatus(task.Id, "✅ выполнено", Color.FromRgb(42, 182, 116)));
                             processed.Add(task.Id);
+                            freedPairs.Add(new KeyValuePair<long?, long>(null, 0)); // освобождённое неизвестно
                             continue;
                         }
 
@@ -921,7 +1038,12 @@ namespace CleanerProWPF
                         {
                             // Обработанная часть уже зафиксирована честным статусом
                             if (outcome.Cleaned)
+                            {
                                 Dispatcher.Invoke(() => UpdateTaskCleanResult(task.Id, outcome));
+                                freedPairs.Add(new KeyValuePair<long?, long>(
+                                    beforeSizes.TryGetValue(task.Id, out var b) ? (long?)b : null,
+                                    outcome.RemainingBytes));
+                            }
                             cleanCancelled = true;
                             break;
                         }
@@ -937,6 +1059,9 @@ namespace CleanerProWPF
                             continue;
                         }
 
+                        freedPairs.Add(new KeyValuePair<long?, long>(
+                            beforeSizes.TryGetValue(task.Id, out var before) ? (long?)before : null,
+                            outcome.RemainingBytes));
                         Dispatcher.Invoke(() => UpdateTaskCleanResult(task.Id, outcome));
                     }
                     catch (Exception ex)
@@ -998,6 +1123,16 @@ namespace CleanerProWPF
                 SaveSettings();
             }
             MarkFreeableSize();
+
+            // История: одна запись на сеанс с фактическим итогом (и для отменённого)
+            _historyStore.Append(new CleanupHistoryEntry
+            {
+                TimeUtc = DateTime.UtcNow,
+                Tasks = selected.Count,
+                Processed = processed.Count,
+                Cancelled = cleanCancelled,
+                FreedBytes = HistoryStore.ComputeFreedBytes(freedPairs)
+            });
 
             var summary = cleanCancelled
                 ? $"⏹ Очистка отменена.\nЗавершено задач: {processed.Count} из {normal.Count + elevated.Count}. Результаты — в статусах задач."
