@@ -15,6 +15,9 @@
         Topmost="False"
         StateChanged="Window_StateChanged"
         Icon="pack://application:,,,/Resources/icon.ico">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+    </Window.Resources>
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
@@ -163,7 +166,85 @@
 
                         <!-- Список задач -->
                         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel x:Name="TasksPanel" Margin="0,0,4,0"/>
+                            <ItemsControl x:Name="TasksList" Margin="0,0,4,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource TaskItemStyle}" Focusable="True"
+                                                AutomationProperties.Name="{Binding AutomationName}"
+                                                MouseLeftButtonDown="TaskRow_MouseDown"
+                                                PreviewKeyDown="TaskRow_PreviewKeyDown"
+                                                GotKeyboardFocus="TaskRow_GotKeyboardFocus"
+                                                LostKeyboardFocus="TaskRow_LostKeyboardFocus">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                          Style="{StaticResource TaskCheckBox}"
+                                                          Margin="0,0,6,0" VerticalAlignment="Center"
+                                                          Checked="TaskCheck_Changed" Unchecked="TaskCheck_Changed"/>
+
+                                                <Border Grid.Column="1" Width="44" Height="44" CornerRadius="10"
+                                                        Margin="0,0,14,0" Background="{Binding IconBrush}">
+                                                    <TextBlock Text="{Binding Icon}" FontSize="20"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+
+                                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="Medium"
+                                                               Foreground="White" Margin="0,0,0,2"/>
+                                                    <TextBlock Text="{Binding PathDisplay}" FontSize="12"
+                                                               Foreground="#6b96ff" Cursor="Hand"
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"
+                                                               MouseLeftButtonDown="TaskPathText_MouseDown"/>
+                                                    <TextBlock Text="{Binding Description}" FontSize="12"
+                                                               Foreground="#8a94a6" Margin="0,2,0,0"/>
+                                                    <TextBlock Text="⛔ удаляется насовсем, без корзины" FontSize="10"
+                                                               Foreground="#f59e0b" Margin="0,2,0,0"
+                                                               Visibility="{Binding ShowPermanentMark, Converter={StaticResource BoolToVisibility}}"/>
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                            Margin="0,0,12,0" MinWidth="100">
+                                                    <TextBlock Text="{Binding SizeText}" FontSize="14" FontWeight="SemiBold"
+                                                               Foreground="White" HorizontalAlignment="Right"/>
+                                                    <TextBlock Text="{Binding StatusDisplay}" FontSize="11"
+                                                               HorizontalAlignment="Right" Foreground="{Binding StatusBrush}"/>
+                                                </StackPanel>
+
+                                                <TextBlock Grid.Column="4" Text="›" FontSize="22" Foreground="#8a94a6"
+                                                           Cursor="Hand" VerticalAlignment="Center"
+                                                           MouseLeftButtonDown="TaskPathText_MouseDown"/>
+
+                                                <Button Grid.Column="5" Content="✕" Width="26" Height="26"
+                                                        Background="Transparent" Foreground="#8a94a6"
+                                                        BorderThickness="0" Cursor="Hand" VerticalAlignment="Center"
+                                                        FontSize="12" Margin="4,0,0,0"
+                                                        Visibility="{Binding IsCustom, Converter={StaticResource BoolToVisibility}}"
+                                                        Click="RemoveCustom_Click"/>
+                                            </Grid>
+
+                                            <Border.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="Показать, что будет удалено"
+                                                              Visibility="{Binding IsCustom, Converter={StaticResource BoolToVisibility}}"
+                                                              Click="PreviewCustom_Click"/>
+                                                    <MenuItem Header="Удалять насовсем (без корзины)"
+                                                              IsChecked="{Binding Permanent, Mode=OneWay}"
+                                                              Visibility="{Binding IsCustom, Converter={StaticResource BoolToVisibility}}"
+                                                              Click="TogglePermanent_Click"/>
+                                                </ContextMenu>
+                                            </Border.ContextMenu>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </ScrollViewer>
 
                         <!-- Свои пути + информация о размере -->

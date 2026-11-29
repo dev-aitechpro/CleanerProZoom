@@ -21,7 +21,7 @@ namespace CleanerProWPF
         private CleanerSettings _settings = new CleanerSettings();
         // Идентификаторы 1–9 заняты встроенными задачами; свои пути продолжают нумерацию с 10
         private int _nextCustomId = 10;
-        private List<TaskItem> tasks = new List<TaskItem>();
+        private System.Collections.ObjectModel.ObservableCollection<TaskItem> tasks = new System.Collections.ObjectModel.ObservableCollection<TaskItem>();
         private Dictionary<int, long> scanResults = new Dictionary<int, long>();
         private Dictionary<int, string> scanFailures = new Dictionary<int, string>();
         // Ссылки (junction/symlink/OneDrive), пропущенные при обходе, — для пометки в статусе
@@ -164,7 +164,7 @@ namespace CleanerProWPF
 
             var icons = new[] { "👤", "🖥️", "📦", "⚡", "👁️", "💻", "🌐", "📂", "🧹", "🗑️", "🌐", "🧭", "🦊" };
 
-            tasks = new List<TaskItem>
+            tasks = new System.Collections.ObjectModel.ObservableCollection<TaskItem>
             {
                 new TaskItem { Id = 1, Name = "Временные файлы пользователя (%TEMP%)",
                     Path = Environment.GetEnvironmentVariable("TEMP") ?? "%TEMP%",
@@ -237,7 +237,7 @@ namespace CleanerProWPF
                 t.Permanent = true; // встроенные кэши удаляются насовсем
 
             LoadCustomPaths();
-            RenderTasks();
+            TasksList.ItemsSource = tasks;
         }
 
         private void LoadCustomPaths()
@@ -285,230 +285,6 @@ namespace CleanerProWPF
                 .Select(t => new CustomPathSetting { Path = t.Path, Permanent = t.Permanent })
                 .ToList();
             _settingsStore.Save(_settings);
-        }
-
-        private void RenderTasks()
-        {
-            TasksPanel.Children.Clear();
-            foreach (var task in tasks)
-            {
-                var border = new Border
-                {
-                    Style = (Style)FindResource("TaskItemStyle"),
-                    Tag = task.Id,
-                    Focusable = true
-                };
-                System.Windows.Automation.AutomationProperties.SetName(border, $"{task.Name}. {task.Description}");
-                border.MouseLeftButtonDown += (s, e) => OpenPath(task.Path);
-                border.PreviewKeyDown += (s, e) =>
-                {
-                    if (e.Key == System.Windows.Input.Key.Enter || e.Key == System.Windows.Input.Key.Space)
-                    {
-                        OpenPath(task.Path);
-                        e.Handled = true;
-                    }
-                };
-                border.GotKeyboardFocus += (s, e) =>
-                {
-                    border.BorderBrush = new SolidColorBrush(Color.FromRgb(47, 107, 255));
-                };
-                border.LostKeyboardFocus += (s, e) =>
-                {
-                    border.ClearValue(Border.BorderBrushProperty);
-                };
-
-                var grid = new Grid();
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var checkBox = new CheckBox
-                {
-                    IsChecked = task.IsChecked,
-                    Tag = task.Id,
-                    Style = (Style)FindResource("TaskCheckBox"),
-                    Margin = new Thickness(0, 0, 6, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-            checkBox.Checked += (s, e) => { task.IsChecked = true; UpdateSelectedCount(); UpdateTotalSize(); MarkFreeableSize(); };
-            checkBox.Unchecked += (s, e) => { task.IsChecked = false; UpdateSelectedCount(); UpdateTotalSize(); MarkFreeableSize(); };
-                Grid.SetColumn(checkBox, 0);
-                grid.Children.Add(checkBox);
-
-                var iconBorder = new Border
-                {
-                    Width = 44,
-                    Height = 44,
-                    CornerRadius = new CornerRadius(10),
-                    Margin = new Thickness(0, 0, 14, 0)
-                };
-
-                try { iconBorder.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(task.IconColor)); }
-                catch { iconBorder.Background = new SolidColorBrush(Color.FromRgb(49, 100, 250)); }
-
-                var iconText = new TextBlock
-                {
-                    Text = task.Icon,
-                    FontSize = 20,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                iconBorder.Child = iconText;
-                Grid.SetColumn(iconBorder, 1);
-                grid.Children.Add(iconBorder);
-
-                var infoStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                infoStack.Children.Add(new TextBlock
-                {
-                    Text = task.Name,
-                    FontSize = 15,
-                    FontWeight = FontWeights.Medium,
-                    Foreground = Brushes.White,
-                    Margin = new Thickness(0, 0, 0, 2)
-                });
-
-                var pathText = new TextBlock
-                {
-                    Text = task.Path.StartsWith("cmd://") ? $"⚙️ {task.Path.Substring(5)}"
-                        : CleaningService.IsRecycleBinTask(task.Path) ? "🗑️ Корзина Windows"
-                        : CleaningService.IsBrowserCacheTask(task.Path) ? "🌐 все профили браузера"
-                        : $"📂 {task.Path}",
-                    FontSize = 12,
-                    Foreground = new SolidColorBrush(Color.FromRgb(107, 150, 255)),
-                    Cursor = System.Windows.Input.Cursors.Hand,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    ToolTip = task.Path
-                };
-                pathText.MouseLeftButtonDown += (s, e) => { e.Handled = true; OpenPath(task.Path); };
-                infoStack.Children.Add(pathText);
-
-                infoStack.Children.Add(new TextBlock
-                {
-                    Text = task.Description,
-                    FontSize = 12,
-                    Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166)),
-                    Margin = new Thickness(0, 2, 0, 0)
-                });
-
-                if (task.IsCustom)
-                {
-                    infoStack.Children.Add(new TextBlock
-                    {
-                        Text = "⛔ удаляется насовсем, без корзины",
-                        FontSize = 10,
-                        Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11)),
-                        Margin = new Thickness(0, 2, 0, 0),
-                        Visibility = task.Permanent ? Visibility.Visible : Visibility.Collapsed,
-                        Tag = $"PermMark_{task.Id}"
-                    });
-                }
-
-                Grid.SetColumn(infoStack, 2);
-                grid.Children.Add(infoStack);
-
-                var statusStack = new StackPanel
-                {
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(0, 0, 12, 0),
-                    MinWidth = 100
-                };
-
-                var sizeText = new TextBlock
-                {
-                    Text = scanResults.TryGetValue(task.Id, out var knownSize)
-                        ? CleaningService.FormatSize(knownSize)
-                        : "0 МБ",
-                    FontSize = 14,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = Brushes.White,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Tag = $"Size_{task.Id}"
-                };
-                statusStack.Children.Add(sizeText);
-
-                var statusText = new TextBlock
-                {
-                    Text = task.StatusView ?? task.Status,
-                    FontSize = 11,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Tag = $"Status_{task.Id}"
-                };
-
-                if (task.IsReady)
-                {
-                    statusText.Foreground = new SolidColorBrush(Color.FromRgb(42, 182, 116));
-                    statusText.FontWeight = FontWeights.Medium;
-                }
-                else if (task.StatusColorView != null)
-                {
-                    statusText.Foreground = new SolidColorBrush(task.StatusColorView.Value);
-                }
-                else if (task.Status == "ожидает анализа")
-                {
-                    statusText.Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166));
-                }
-                else
-                {
-                    statusText.Foreground = new SolidColorBrush(Color.FromRgb(42, 182, 116));
-                }
-                statusStack.Children.Add(statusText);
-
-                Grid.SetColumn(statusStack, 3);
-                grid.Children.Add(statusStack);
-
-                var arrow = new TextBlock
-                {
-                    Text = "›",
-                    FontSize = 22,
-                    Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166)),
-                    Cursor = System.Windows.Input.Cursors.Hand,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(0, 0, 0, 0)
-                };
-                arrow.MouseLeftButtonDown += (s, e) => { e.Handled = true; OpenPath(task.Path); };
-                Grid.SetColumn(arrow, 4);
-                grid.Children.Add(arrow);
-
-                if (task.IsCustom)
-                {
-                    var removeBtn = new Button
-                    {
-                        Content = "✕",
-                        Width = 26,
-                        Height = 26,
-                        Background = Brushes.Transparent,
-                        Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166)),
-                        BorderThickness = new Thickness(0),
-                        Cursor = System.Windows.Input.Cursors.Hand,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        FontSize = 12,
-                        Margin = new Thickness(4, 0, 0, 0)
-                    };
-                    removeBtn.Click += (s, e) => RemoveCustomTask(task);
-                    Grid.SetColumn(removeBtn, 5);
-                    grid.Children.Add(removeBtn);
-
-                    var menu = new ContextMenu();
-                    var previewItem = new MenuItem { Header = "Показать, что будет удалено" };
-                    previewItem.Click += (s, e) => ShowDeletionPreview(task);
-                    menu.Items.Add(previewItem);
-                    var toggleItem = new MenuItem
-                    {
-                        Header = "Удалять насовсем (без корзины)",
-                        IsChecked = task.Permanent
-                    };
-                    toggleItem.Click += (s, e) => TogglePermanent(task);
-                    menu.Items.Add(toggleItem);
-                    border.ContextMenu = menu;
-                }
-
-                border.Child = grid;
-                TasksPanel.Children.Add(border);
-            }
         }
 
         // ---------- Проверка обновлений (v1.3 тикет 03) ----------
@@ -789,43 +565,23 @@ namespace CleanerProWPF
                 {
                     if (scanResults.TryGetValue(task.Id, out long size))
                     {
-                        var sizeText = FindSizeTextBlock(task.Id);
-                        if (sizeText != null)
-                        {
-                            sizeText.Text = CleaningService.FormatSize(size);
-                        }
+                        task.SizeText = CleaningService.FormatSize(size);
 
-                        var statusText = FindStatusTextBlock(task.Id);
-                        if (statusText != null && !task.IsReady)
+                        if (!task.IsReady)
                         {
                             skippedLinks.TryGetValue(task.Id, out var links);
                             var linksSuffix = SkippedLinksSuffix(links);
                             var failureKind = scanFailures.TryGetValue(task.Id, out var kind) ? kind : null;
                             if (failureKind == "denied")
-                            {
-                                statusText.Text = "нужны права администратора" + linksSuffix;
-                                statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-                            }
+                                SetTaskStatus(task.Id, "нужны права администратора" + linksSuffix, Color.FromRgb(245, 158, 11));
                             else if (failureKind == "missing")
-                            {
-                                statusText.Text = "папка не найдена" + linksSuffix;
-                                statusText.Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166));
-                            }
+                                SetTaskStatus(task.Id, "папка не найдена" + linksSuffix, Color.FromRgb(138, 148, 166));
                             else if (failureKind == "error")
-                            {
-                                statusText.Text = "⚠️ ошибка сканирования" + linksSuffix;
-                                statusText.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-                            }
+                                SetTaskStatus(task.Id, "⚠️ ошибка сканирования" + linksSuffix, Color.FromRgb(245, 158, 11));
                             else if (size > 0)
-                            {
-                                statusText.Text = "можно очистить" + linksSuffix;
-                                statusText.Foreground = new SolidColorBrush(Color.FromRgb(42, 182, 116));
-                            }
+                                SetTaskStatus(task.Id, "можно очистить" + linksSuffix, Color.FromRgb(42, 182, 116));
                             else
-                            {
-                                statusText.Text = "чисто" + linksSuffix;
-                                statusText.Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166));
-                            }
+                                SetTaskStatus(task.Id, "чисто" + linksSuffix, Color.FromRgb(138, 148, 166));
                         }
                     }
                     else if (scanCancelled && !task.IsReady)
@@ -851,48 +607,6 @@ namespace CleanerProWPF
                     : $"✅ Анализ завершён!\nНайдено {CleaningService.FormatSize(totalBytes)} для очистки",
                     "Результат анализа", MessageBoxButton.OK, MessageBoxImage.Information);
             });
-        }
-
-        private TextBlock FindSizeTextBlock(int taskId)
-        {
-            foreach (var child in TasksPanel.Children)
-            {
-                var border = child as Border;
-                if (border != null && border.Tag != null && (int)border.Tag == taskId)
-                {
-                    var grid = border.Child as Grid;
-                    if (grid != null && grid.Children.Count > 3)
-                    {
-                        var statusStack = grid.Children[3] as StackPanel;
-                        if (statusStack != null && statusStack.Children.Count > 0)
-                        {
-                            return statusStack.Children[0] as TextBlock;
-                        }
-                    }
-                }
-            }
-            return null;
-        }
-
-        private TextBlock FindStatusTextBlock(int taskId)
-        {
-            foreach (var child in TasksPanel.Children)
-            {
-                var border = child as Border;
-                if (border != null && border.Tag != null && (int)border.Tag == taskId)
-                {
-                    var grid = border.Child as Grid;
-                    if (grid != null && grid.Children.Count > 3)
-                    {
-                        var statusStack = grid.Children[3] as StackPanel;
-                        if (statusStack != null && statusStack.Children.Count > 1)
-                        {
-                            return statusStack.Children[1] as TextBlock;
-                        }
-                    }
-                }
-            }
-            return null;
         }
 
         private async void CleanBtn_Click(object sender, RoutedEventArgs e)
@@ -1162,8 +876,9 @@ namespace CleanerProWPF
                 return;
             }
 
-            var sizeText = FindSizeTextBlock(taskId);
-            if (sizeText != null) sizeText.Text = CleaningService.FormatSize(outcome.RemainingBytes);
+            var task = tasks.FirstOrDefault(t => t.Id == taskId);
+            if (task != null)
+                task.SizeText = CleaningService.FormatSize(outcome.RemainingBytes);
 
             var linksSuffix = SkippedLinksSuffix(outcome.SkippedLinks);
             if (outcome.Cancelled)
@@ -1218,15 +933,8 @@ namespace CleanerProWPF
             var task = tasks.FirstOrDefault(t => t.Id == taskId);
             if (task != null)
             {
-                task.StatusView = text;
-                task.StatusColorView = color;
-            }
-
-            var statusText = FindStatusTextBlock(taskId);
-            if (statusText != null)
-            {
-                statusText.Text = text;
-                statusText.Foreground = new SolidColorBrush(color);
+                task.StatusView = text;                    // INPC → привязка StatusDisplay
+                task.StatusBrush = new SolidColorBrush(color); // INPC → привязка Foreground
             }
         }
 
@@ -1272,7 +980,6 @@ namespace CleanerProWPF
             tasks.Add(task);
             _settings.CustomPaths.Add(new CustomPathSetting { Path = folder, Permanent = false });
             _settingsStore.Save(_settings);
-            RenderTasks();
             UpdateSelectedCount();
         }
 
@@ -1286,34 +993,82 @@ namespace CleanerProWPF
 
             tasks.Remove(task);
             SaveSettings();
-            RenderTasks();
             UpdateSelectedCount();
             UpdateTotalSize();
         }
 
         private void TogglePermanent(TaskItem task)
         {
-            task.Permanent = !task.Permanent;
+            task.Permanent = !task.Permanent; // INPC обновляет пометку и меню
             SaveSettings();
-
-            var marker = FindPermMarker(task.Id);
-            if (marker != null)
-                marker.Visibility = task.Permanent ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private TextBlock FindPermMarker(int taskId)
+        // ---------- Обработчики шаблона строки задачи (v1.4 тикет 01) ----------
+
+        private static TaskItem RowTask(object sender)
         {
-            foreach (var child in TasksPanel.Children)
+            return ((System.Windows.FrameworkElement)sender).DataContext as TaskItem;
+        }
+
+        private void TaskRow_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (RowTask(sender) is TaskItem task)
+                OpenPath(task.Path);
+        }
+
+        private void TaskRow_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Enter || e.Key == System.Windows.Input.Key.Space)
             {
-                if (child is Border border && border.Tag is int id && id == taskId && border.Child is Grid grid
-                    && grid.Children.Count > 2 && grid.Children[2] is StackPanel info)
-                {
-                    foreach (var el in info.Children)
-                        if (el is TextBlock tb && Equals(tb.Tag, $"PermMark_{taskId}"))
-                            return tb;
-                }
+                if (RowTask(sender) is TaskItem task)
+                    OpenPath(task.Path);
+                e.Handled = true;
             }
-            return null;
+        }
+
+        private void TaskRow_GotKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
+        {
+            if (sender is Border border)
+                border.BorderBrush = new SolidColorBrush(Color.FromRgb(47, 107, 255));
+        }
+
+        private void TaskRow_LostKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
+        {
+            if (sender is Border border)
+                border.ClearValue(Border.BorderBrushProperty);
+        }
+
+        private void TaskCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            // IsChecked уже обновлено привязкой TwoWay — пересчитываем сводки
+            UpdateSelectedCount();
+            UpdateTotalSize();
+            MarkFreeableSize();
+        }
+
+        private void TaskPathText_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            if (RowTask(sender) is TaskItem task)
+                OpenPath(task.Path);
+        }
+
+        private void RemoveCustom_Click(object sender, RoutedEventArgs e)
+        {
+            if (RowTask(sender) is TaskItem task)
+                RemoveCustomTask(task);
+        }
+
+        private void PreviewCustom_Click(object sender, RoutedEventArgs e)
+        {
+            if (RowTask(sender) is TaskItem task)
+                ShowDeletionPreview(task);
+        }
+
+        private void TogglePermanent_Click(object sender, RoutedEventArgs e)
+        {
+            if (RowTask(sender) is TaskItem task)
+                TogglePermanent(task);
         }
 
         private void MaximizeWindow_Click(object sender, RoutedEventArgs e)
@@ -1395,7 +1150,13 @@ namespace CleanerProWPF
         private static extern uint GetDpiForWindow(IntPtr hwnd);
     }
 
-    public class TaskItem
+    /// <summary>
+    /// ViewModel строки задачи (v1.4 тикет 01): привязки в DataTemplate вместо
+    /// процедурного рендера и Tag-lookup. Статические поля (Name, Path, …)
+    /// привязываются один раз; динамические (размер, статус) — с INPC.
+    /// VM не знает о сервисах — окно остаётся тонким рендером.
+    /// </summary>
+    public class TaskItem : System.ComponentModel.INotifyPropertyChanged
     {
         public int Id { get; set; }
         public string Name { get; set; } = "";
@@ -1404,12 +1165,121 @@ namespace CleanerProWPF
         public string Icon { get; set; } = "";
         public string IconColor { get; set; } = "#3164fa";
         public string Status { get; set; } = "";
-        public string Size { get; set; } = "0 МБ";
-        public bool IsChecked { get; set; }
         public bool IsReady { get; set; }
         public bool IsCustom { get; set; }
-        public bool Permanent { get; set; }
-        public string StatusView { get; set; }
-        public System.Windows.Media.Color? StatusColorView { get; set; }
+
+        // ---------- Динамические свойства (INPC) ----------
+
+        private string _sizeText = "0 МБ";
+        public string SizeText
+        {
+            get { return _sizeText; }
+            set { Set(ref _sizeText, value); }
+        }
+
+        private bool _isChecked;
+        public bool IsChecked
+        {
+            get { return _isChecked; }
+            set { Set(ref _isChecked, value); }
+        }
+
+        private bool _permanent;
+        public bool Permanent
+        {
+            get { return _permanent; }
+            set
+            {
+                if (Set(ref _permanent, value))
+                    PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowPermanentMark)));
+            }
+        }
+
+        private string _statusView;
+        public string StatusView
+        {
+            get { return _statusView; }
+            set
+            {
+                if (Set(ref _statusView, value))
+                    Set(ref _statusDisplay, StatusView ?? Status, nameof(StatusDisplay));
+            }
+        }
+
+        private string _statusDisplay;
+        public string StatusDisplay => _statusDisplay ?? Status;
+
+        private System.Windows.Media.Brush _statusBrush;
+        public System.Windows.Media.Brush StatusBrush
+        {
+            get { return _statusBrush ?? InitialStatusBrush(); }
+            set { Set(ref _statusBrush, value); }
+        }
+
+        public bool ShowPermanentMark => IsCustom && _permanent;
+
+        /// <summary>Строка пути в строке задачи: псевдопути — дружелюбный текст.</summary>
+        public string PathDisplay
+        {
+            get
+            {
+                if (Path.StartsWith("cmd://"))
+                    return "⚙️ " + Path.Substring(5);
+                if (CleaningService.IsRecycleBinTask(Path))
+                    return "🗑️ Корзина Windows";
+                if (CleaningService.IsBrowserCacheTask(Path))
+                    return "🌐 все профили браузера";
+                return "📂 " + Path;
+            }
+        }
+
+        public string AutomationName => $"{Name}. {Description}";
+
+        public System.Windows.Media.Brush IconBrush
+        {
+            get
+            {
+                try
+                {
+                    return new System.Windows.Media.SolidColorBrush(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(IconColor));
+                }
+                catch
+                {
+                    return new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(49, 100, 250));
+                }
+            }
+        }
+
+        private System.Windows.Media.Brush InitialStatusBrush()
+        {
+            if (IsReady)
+                return StatusColors.Green;
+            if (Status == "ожидает анализа")
+                return StatusColors.Muted;
+            return StatusColors.Green;
+        }
+
+        private bool Set<T>(ref T field, T value, [System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
+        {
+            if (System.Collections.Generic.EqualityComparer<T>.Default.Equals(field, value))
+                return false;
+            field = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(propertyName));
+            return true;
+        }
+
+        public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+    }
+
+    /// <summary>Токены цветов статусов строк (v1.4 тикет 02 переведёт их на ресурсы темы).</summary>
+    internal static class StatusColors
+    {
+        public static readonly System.Windows.Media.Brush Green =
+            new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(42, 182, 116));
+        public static readonly System.Windows.Media.Brush Amber =
+            new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11));
+        public static readonly System.Windows.Media.Brush Muted =
+            new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(138, 148, 166));
     }
 }
