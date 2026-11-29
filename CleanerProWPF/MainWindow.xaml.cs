@@ -437,6 +437,9 @@ namespace CleanerProWPF
                     grid.Children.Add(removeBtn);
 
                     var menu = new ContextMenu();
+                    var previewItem = new MenuItem { Header = "Показать, что будет удалено" };
+                    previewItem.Click += (s, e) => ShowDeletionPreview(task);
+                    menu.Items.Add(previewItem);
                     var toggleItem = new MenuItem
                     {
                         Header = "Удалять насовсем (без корзины)",
@@ -457,6 +460,83 @@ namespace CleanerProWPF
             var total = tasks.Count;
             var checkedCount = tasks.Count(t => t.IsChecked);
             SelectedCount.Text = $"{checkedCount} из {total}";
+        }
+
+        // ---------- Dry-run: «Показать, что будет удалено» (v1.2 тикет 06) ----------
+
+        private void ShowDeletionPreview(TaskItem task)
+        {
+            var preview = _cleaning.EnumerateDeletions(task.Path);
+            if (preview.Missing)
+            {
+                MessageBox.Show("Папка не найдена", "Показать, что будет удалено",
+                              MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (preview.Failed)
+            {
+                MessageBox.Show("Путь недоступен", "Показать, что будет удалено",
+                              MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var lines = new System.Text.StringBuilder();
+            foreach (var entry in preview.Entries)
+            {
+                lines.AppendLine(entry.IsLink
+                    ? $"{entry.Path}  — ссылка (пропускается)"
+                    : $"{CleaningService.FormatSize(entry.Size).PadLeft(10)}  {entry.Path}");
+            }
+            var listText = preview.Entries.Count == 0
+                ? "Папка пуста — удалять нечего."
+                : lines.ToString().TrimEnd();
+
+            var totals = $"Всего {preview.TotalEntries} {Plural(preview.TotalEntries, "запись", "записи", "записей")}, {CleaningService.FormatSize(preview.TotalBytes)}";
+            if (preview.TotalEntries > preview.Entries.Count)
+                totals += $", показаны первые {preview.Entries.Count}";
+
+            var list = new TextBox
+            {
+                Text = listText,
+                IsReadOnly = true,
+                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                FontSize = 12,
+                BorderThickness = new Thickness(0),
+                Background = System.Windows.Media.Brushes.Transparent,
+                Foreground = new SolidColorBrush(Color.FromRgb(220, 226, 235)),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Padding = new Thickness(12, 10, 12, 4)
+            };
+
+            var totalsText = new TextBlock
+            {
+                Text = totals,
+                Margin = new Thickness(14, 8, 14, 10),
+                Foreground = new SolidColorBrush(Color.FromRgb(138, 148, 166))
+            };
+
+            var grid = new Grid();
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(list, 0);
+            Grid.SetRow(totalsText, 1);
+            grid.Children.Add(list);
+            grid.Children.Add(totalsText);
+
+            var dialog = new Window
+            {
+                Title = $"Что будет удалено — {task.Name}",
+                Owner = this,
+                Width = 760,
+                Height = 500,
+                MinWidth = 560,
+                MinHeight = 320,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Background = new SolidColorBrush(Color.FromRgb(0x17, 0x1F, 0x2E)),
+                Content = grid
+            };
+            dialog.ShowDialog();
         }
 
         private void UpdateTotalSize()

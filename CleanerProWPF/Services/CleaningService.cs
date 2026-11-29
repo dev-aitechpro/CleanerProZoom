@@ -129,6 +129,30 @@ namespace CleanerProWPF.Services
         }
     }
 
+    /// <summary>Одна запись dry-run «что будет удалено» (v1.2 тикет 06).</summary>
+    public class DeletionPreviewEntry
+    {
+        public string Path { get; init; }
+        public long Size { get; init; }
+        /// <summary>Reparse-ссылка: не удаляется, не раскрывается.</summary>
+        public bool IsLink { get; init; }
+    }
+
+    /// <summary>
+    /// Результат dry-run: список записей (до 200) и полные итоги.
+    /// </summary>
+    public class DeletionPreview
+    {
+        public System.Collections.Generic.List<DeletionPreviewEntry> Entries { get; init; } =
+            new System.Collections.Generic.List<DeletionPreviewEntry>();
+        /// <summary>Общее число записей — даже если в списке только часть.</summary>
+        public int TotalEntries { get; init; }
+        /// <summary>Суммарный размер удаляемого — по всем записям, не только по списку.</summary>
+        public long TotalBytes { get; init; }
+        public bool Failed { get; init; }
+        public bool Missing { get; init; }
+    }
+
     /// <summary>
     /// Один шов для логики Задач очистки: Анализ, Очистка, Состояние системы.
     /// Окно только вызывает методы и рисует результат.
@@ -677,6 +701,82 @@ namespace CleanerProWPF.Services
         {
             if (string.IsNullOrEmpty(path)) return path;
             return path.Contains("%") ? Environment.ExpandEnvironmentVariables(path) : path;
+        }
+
+        // Dry-run «Показать, что будет удалено» (v1.2 тикет 06)
+
+        private const int MaxPreviewEntries = 200;
+
+        /// <summary>
+        /// Dry-run: до 200 записей (путь + размер; ссылки — с пометкой, не раскрываются)
+        /// и полные итоги по всем записям. Ничего не удаляет.
+        /// </summary>
+        public DeletionPreview EnumerateDeletions(string path)
+        {
+            var resolved = ResolvePath(path);
+            if (IsRecycleBinTask(resolved))
+                return new DeletionPreview { Failed = true };
+            if (!Directory.Exists(resolved))
+                return new DeletionPreview { Failed = true, Missing = true };
+
+            var entries = new System.Collections.Generic.List<DeletionPreviewEntry>();
+            int totalEntries = 0;
+            long totalBytes = 0;
+            var stack = new Stack<string>();
+            stack.Push(resolved);
+            while (stack.Count > 0)
+            {
+                var dir = stack.Pop();
+                try
+                {
+                    foreach (var file in Directory.EnumerateFiles(dir))
+                    {
+                        var info = new FileInfo(file);
+                        bool isLink = false;
+                        try
+                        {
+                            isLink = info.Attributes.HasFlag(FileAttributes.ReparsePoint);
+                        }
+                        catch { }
+                        var length = 0L;
+                        if (!isLink)
+                        {
+                            try
+                            {
+                                length = info.Length;
+                            }
+                            catch { }
+                        }
+                        totalEntries++;
+                        totalBytes += length;
+                        if (entries.Count < MaxPreviewEntries)
+                            entries.Add(new DeletionPreviewEntry { Path = file, Size = length, IsLink = isLink });
+                    }
+                    foreach (var sub in Directory.EnumerateDirectories(dir))
+                    {
+                        // Ссылка: запись с пометкой, внутрь не заходим
+                        if (IsReparsePoint(sub))
+                        {
+                            totalEntries++;
+                            if (entries.Count < MaxPreviewEntries)
+                                entries.Add(new DeletionPreviewEntry { Path = sub, IsLink = true });
+                            continue;
+                        }
+                        stack.Push(sub);
+                    }
+                }
+                catch
+                {
+                    // Нечитаемые подкаталоги пропускаем — превью best-effort, ничего не удаляется
+                }
+            }
+
+            return new DeletionPreview
+            {
+                Entries = entries,
+                TotalEntries = totalEntries,
+                TotalBytes = totalBytes
+            };
         }
 
         // ---------- Единый ручной обход каталогов (v1.2 тикет 01) ----------
