@@ -153,5 +153,47 @@ namespace CleanerProWPF.Tests
 
             Assert.True(File.Exists(Path.Combine(_dir, "deep", "nested", "settings.json")));
         }
+
+        // ---------- Атомарная запись (v1.2 тикет 02) ----------
+
+        [Fact]
+        public void SettingsStore_RepeatedSaves_EachLoadValid_NoTempLeftovers()
+        {
+            var store = new SettingsStore(SettingsPath());
+            for (int i = 0; i < 5; i++)
+            {
+                var settings = new CleanerSettings();
+                settings.CustomPaths.Add(new CustomPathSetting { Path = "D:\\p" + i, Permanent = i % 2 == 0 });
+                store.Save(settings);
+
+                var loaded = new SettingsStore(SettingsPath()).Load();
+                Assert.Single(loaded.CustomPaths);
+                Assert.Equal("D:\\p" + i, loaded.CustomPaths[0].Path);
+            }
+
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(SettingsPath()), "*.tmp"));
+        }
+
+        [Fact]
+        public void SettingsStore_LockedTarget_SaveFailsSilently_OldFileIntact()
+        {
+            var path = SettingsPath();
+            var store = new SettingsStore(path);
+            var original = new CleanerSettings();
+            original.CustomPaths.Add(new CustomPathSetting { Path = "D:\\keep", Permanent = true });
+            store.Save(original);
+
+            // Чужой процесс держит файл для чтения и запрещает запись (FileShare.Read)
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                store.Save(new CleanerSettings()); // не должен бросить
+
+                var loaded = new SettingsStore(path).Load();
+                Assert.Single(loaded.CustomPaths); // старый файл не повреждён
+                Assert.Equal("D:\\keep", loaded.CustomPaths[0].Path);
+            }
+
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path), "*.tmp"));
+        }
     }
 }
