@@ -73,8 +73,8 @@ namespace CleanerProWPF.Tests
         [Fact]
         public void Clean_CancelledMidWalk_PartialResultNoException()
         {
-            // Широкое дерево: обход заметно дольше таймера отмены
-            const int dirs = 3000;
+            // Широкое дерево: обход заметно дольше таймера отмены (даже на быстром диске CI)
+            const int dirs = 8000;
             for (int i = 0; i < dirs; i++)
                 WriteFile(Path.Combine("d" + i.ToString("D4"), "f.bin"), 1024);
 
@@ -83,7 +83,7 @@ namespace CleanerProWPF.Tests
                 cts.CancelAfter(150);
                 var result = _service.Clean(1, _dir, permanent: true, cts.Token);
 
-                Assert.True(result.Cancelled, "обход 3000 каталогов дольше 150 мс — отмена должна сработать");
+                Assert.True(result.Cancelled, "обход 8000 каталогов дольше 150 мс — отмена должна сработать");
                 Assert.True(result.RemainingBytes > 0, "остаток виден: не всё успело удалиться");
             }
 
@@ -95,7 +95,13 @@ namespace CleanerProWPF.Tests
         [Fact]
         public void Analyze_CancelledMidWalk_KeepsPartialSizes()
         {
-            const int dirs = 3000;
+            // Файлы в КОРНЕ дерева: обход считает их первыми, поэтому частичный
+            // размер гарантирован при любой точке отмены (даже до подкаталогов)
+            for (int i = 0; i < 5; i++)
+                WriteFile("root" + i + ".bin", 1024);
+
+            // Широкое дерево: обход заметно дольше таймера отмены (даже на быстром диске CI)
+            const int dirs = 8000;
             for (int i = 0; i < dirs; i++)
                 WriteFile(Path.Combine("d" + i.ToString("D4"), "f.bin"), 1024);
 
@@ -105,7 +111,7 @@ namespace CleanerProWPF.Tests
                 var result = _service.Analyze(1, _dir, cts.Token);
 
                 Assert.True(result.Cancelled);
-                Assert.True(result.Size > 0, "уже посчитанные размеры не теряются");
+                Assert.True(result.Size >= 5 * 1024, "уже посчитанные размеры не теряются");
             }
         }
 
