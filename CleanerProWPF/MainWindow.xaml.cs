@@ -1319,10 +1319,80 @@ namespace CleanerProWPF
                 FreedBytes = null
             });
 
-            MessageBox.Show(completed
-                    ? $"✅ Деинсталляция «{program.Name}» завершена."
-                    : "⚠️ Деинсталляция не завершена — остатки не предлагаются.",
-                "Деинсталляция", MessageBoxButton.OK, completed ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            if (!completed)
+            {
+                MessageBox.Show("⚠️ Деинсталляция не завершена — остатки не предлагаются.",
+                    "Деинсталляция", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            MessageBox.Show($"✅ Деинсталляция «{program.Name}» завершена. Ищем остатки…",
+                "Деинсталляция", MessageBoxButton.OK, MessageBoxImage.Information);
+
+            await ShowLeftovers(program);
+        }
+
+        // ---------- Остатки (v1.5 тикет 03) ----------
+
+        /// <summary>Строка списка файлов-остатков.</summary>
+        public class LeftoverFileRow
+        {
+            public string Path { get; init; }
+            public string SizeText { get; init; }
+        }
+
+        /// <summary>Строка списка ключей-остатков.</summary>
+        public class LeftoverKeyRow
+        {
+            public string Path { get; init; }
+        }
+
+        private async System.Threading.Tasks.Task ShowLeftovers(InstalledProgram program)
+        {
+            // Скан может пройти по крупным папкам — в фоне (паттерн TIC-04)
+            var report = await System.Threading.Tasks.Task.Run(() => _uninstallService.FindLeftovers(program));
+
+            LeftoverTitle.Text = $"Остатки: {program.Name}";
+            LeftoverFiles.ItemsSource = report.Files.Select(f => new LeftoverFileRow
+            {
+                Path = f.Path,
+                SizeText = CleaningService.FormatSize(f.SizeBytes)
+            }).ToList();
+            LeftoverKeys.ItemsSource = report.RegistryKeys.Select(k => new LeftoverKeyRow { Path = k.Path }).ToList();
+            LeftoverEmpty.Visibility = report.Files.Count == 0 && report.RegistryKeys.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            LeftoverFilesHeader.Visibility = report.Files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            LeftoverKeysHeader.Visibility = report.RegistryKeys.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            LeftoverPanel.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>Dry-run «Показать, что будет удалено» для папки остатка (механика v1.2).</summary>
+        private async void LeftoverPreview_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            var path = ((System.Windows.FrameworkElement)sender).DataContext as string;
+            if (string.IsNullOrEmpty(path))
+                return;
+
+            var preview = await System.Threading.Tasks.Task.Run(() => _cleaning.EnumerateDeletions(path));
+            if (preview.Failed)
+            {
+                MessageBox.Show("Папка недоступна", "Показать, что будет удалено",
+                              MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var lines = new System.Text.StringBuilder();
+            foreach (var entry in preview.Entries)
+            {
+                lines.AppendLine(entry.IsLink
+                    ? $"{entry.Path}  — ссылка (пропускается)"
+                    : $"{CleaningService.FormatSize(entry.Size).PadLeft(10)}  {entry.Path}");
+            }
+            var listText = preview.Entries.Count == 0
+                ? "Папка пуста — удалять нечего."
+                : lines.ToString().TrimEnd();
+
+            ShowInfoDialog($"Что будет удалено — {path}", listText,
+                $"Всего {preview.TotalEntries} {Plural(preview.TotalEntries, "запись", "записи", "записей")}, {CleaningService.FormatSize(preview.TotalBytes)}");
         }
 
         /// <summary>

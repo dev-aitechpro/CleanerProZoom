@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Linq;
 using System.Linq;
 using CleanerProWPF.Services;
 using Xunit;
@@ -108,6 +110,123 @@ namespace CleanerProWPF.Tests
             var (parsedExe, parsedArgs) = UninstallService.SplitUninstallCommand(input);
             Assert.Equal(exe, parsedExe);
             Assert.Equal(args, parsedArgs);
+        }
+
+        // ---------- Остатки (v1.5 тикет 03) ----------
+
+        [Fact]
+        public void FindLeftovers_FindsExactNameFolder_InAppData()
+        {
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var dir = Path.Combine(appData, "cn-leftover-test-program");
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(Path.Combine(dir, "config.ini"), new byte[100]);
+            try
+            {
+                var program = new InstalledProgram
+                {
+                    Name = "cn-leftover-test-program",
+                    Publisher = "CN",
+                    RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\cn-test-none",
+                    HasUninstaller = true
+                };
+
+                var leftovers = _service.FindLeftovers(program);
+
+                Assert.Contains(leftovers.Files, f => f.Path == dir);
+                Assert.True(leftovers.Files.First(f => f.Path == dir).SizeBytes >= 100);
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void FindLeftovers_StrictMatching_DoesNotFindPartialName()
+        {
+            // «Mozilla Firefox» не должна находить папку «Mozilla»
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var dir = Path.Combine(appData, "cn-leftover-partial");
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var program = new InstalledProgram
+                {
+                    Name = "cn-leftover-partial-test-program",
+                    RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\cn-test-none"
+                };
+
+                var leftovers = _service.FindLeftovers(program);
+
+                Assert.Empty(leftovers.Files);
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void FindLeftovers_ExcludesOtherInstalledProgramNames()
+        {
+            // временная запись-двойник: имя папки-кандидата совпадает с DisplayName другой программы
+            var key = CreateTestEntry("twin", "CN Двойник Программа");
+            key.Close();
+
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var dir = Path.Combine(appData, "CN Двойник Программа");
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var program = new InstalledProgram
+                {
+                    Name = "совершенно-другая-программа",
+                    RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\cn-test-none"
+                };
+
+                var leftovers = _service.FindLeftovers(program);
+
+                Assert.DoesNotContain(leftovers.Files, f => f.Path == dir);
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void FindLeftovers_FindsRegistryKey_Hkcu()
+        {
+            using (var root = Registry.CurrentUser.CreateSubKey(@"SOFTWARE\cn-leftover-test-key"))
+            {
+                root.SetValue("marker", 1);
+            }
+
+            var program = new InstalledProgram
+            {
+                Name = "cn-leftover-test-key",
+                RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\cn-test-none"
+            };
+
+            var leftovers = _service.FindLeftovers(program);
+
+            Assert.Contains(leftovers.RegistryKeys, k => k.Path.Contains("cn-leftover-test-key"));
+        }
+
+        [Fact]
+        public void FindLeftovers_NothingFound_ReportsEmpty()
+        {
+            var program = new InstalledProgram
+            {
+                Name = "cn-nothing-matches-this-name-xyz",
+                RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\cn-test-none"
+            };
+
+            var leftovers = _service.FindLeftovers(program);
+
+            Assert.Empty(leftovers.Files);
+            Assert.Empty(leftovers.RegistryKeys);
         }
 
         [Fact]

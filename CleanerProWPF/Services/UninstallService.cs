@@ -135,6 +135,120 @@ namespace CleanerProWPF.Services
             }
         }
 
+        // ---------- Остатки (v1.5 тикет 03) ----------
+
+        /// <summary>Одна файловая запись остатков (папка) и её размер.</summary>
+        public class LeftoverFile
+        {
+            public string Path { get; init; }
+            public long SizeBytes { get; init; }
+        }
+
+        /// <summary>Одна запись реестра-остатка.</summary>
+        public class LeftoverRegistryKey
+        {
+            public string Path { get; init; }
+        }
+
+        /// <summary>Результат скана остатков по одной программе.</summary>
+        public class LeftoverReport
+        {
+            public List<LeftoverFile> Files { get; init; } = new List<LeftoverFile>();
+            public List<LeftoverRegistryKey> RegistryKeys { get; init; } = new List<LeftoverRegistryKey>();
+        }
+
+        /// <summary>
+        /// Скан остатков по строгому сопоставлению (ADR-0005): точное нормализованное
+        /// совпадение имени с DisplayName; имена других установленных программ исключаются.
+        /// </summary>
+        public LeftoverReport FindLeftovers(InstalledProgram program)
+        {
+            var report = new LeftoverReport();
+            if (program == null || string.IsNullOrWhiteSpace(program.Name))
+                return report;
+
+            var normalized = NormalizeName(program.Name);
+            var otherProgramNames = ListInstalledPrograms()
+                .Where(p => !string.Equals(p.RegistryKeyPath, program.RegistryKeyPath, StringComparison.OrdinalIgnoreCase))
+                .Select(p => NormalizeName(p.Name))
+                .Where(n => n.Length > 0)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var candidates = new List<string>();
+
+            foreach (var root in new[]
+                     {
+                         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)
+                     })
+            {
+                if (string.IsNullOrEmpty(root))
+                    continue;
+                var candidate = Path.Combine(root, program.Name);
+                if (Directory.Exists(candidate))
+                    candidates.Add(candidate);
+            }
+
+            if (!string.IsNullOrWhiteSpace(program.InstallLocation) && Directory.Exists(program.InstallLocation))
+                candidates.Add(program.InstallLocation.TrimEnd(Path.DirectorySeparatorChar));
+
+            foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                // Исключение других программ: имя совпадает с DisplayName установленной программы
+                if (otherProgramNames.Contains(NormalizeName(Path.GetFileName(candidate))))
+                    continue;
+
+                var size = 0L;
+                try
+                {
+                    size = new DirectoryInfo(candidate)
+                        .EnumerateFiles("*", SearchOption.AllDirectories)
+                        .Sum(f => { try { return f.Length; } catch { return 0L; } });
+                }
+                catch
+                {
+                    // нечитаемая часть — размер best-effort
+                }
+                report.Files.Add(new LeftoverFile { Path = candidate, SizeBytes = size });
+            }
+
+            // Ключи реестра: HKCU и HKLM Software\<Имя> — точное совпадение
+            foreach (var (rootName, root) in new[]
+                     {
+                         ("HKEY_CURRENT_USER", Registry.CurrentUser),
+                         ("HKEY_LOCAL_MACHINE", Registry.LocalMachine)
+                     })
+            {
+                RegistryKey key = null;
+                try
+                {
+                    key = root.OpenSubKey(@"Software" + "\\" + program.Name);
+                    if (key != null)
+                        report.RegistryKeys.Add(new LeftoverRegistryKey
+                        {
+                            Path = rootName + @"\Software\" + program.Name
+                        });
+                }
+                catch
+                {
+                    // нет доступа к ветке — не остаток для этого пользователя
+                }
+                finally
+                {
+                    key?.Dispose();
+                }
+            }
+
+            return report;
+        }
+
+        /// <summary>Нормализация имени для сопоставления: обрезка, нижний регистр.</summary>
+        internal static string NormalizeName(string name)
+        {
+            return (name ?? "").Trim().ToLowerInvariant();
+        }
+
         /// <summary>
         /// Разбор UninstallString: кавычки → exe + аргументы; без кавычек — exe до первого
         /// пробела, если такой файл существует (с пробой .exe), иначе вся строка целиком.
