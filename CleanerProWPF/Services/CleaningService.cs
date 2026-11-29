@@ -213,6 +213,7 @@ namespace CleanerProWPF.Services
                 long total = 0;
                 int links = 0;
                 bool anyDenied = false;
+                bool cancelled = false;
                 foreach (var dir in GetBrowserCacheDirectories(resolved))
                 {
                     var dirWalk = Walk(dir, null, ct);
@@ -220,6 +221,11 @@ namespace CleanerProWPF.Services
                     links += dirWalk.SkippedLinks;
                     if (dirWalk.Denied)
                         anyDenied = true;
+                    if (dirWalk.Cancelled)
+                    {
+                        cancelled = true;
+                        break;
+                    }
                 }
                 return new TaskAnalysisResult
                 {
@@ -227,7 +233,8 @@ namespace CleanerProWPF.Services
                     Size = total,
                     Failed = false,
                     Denied = anyDenied && total == 0,
-                    SkippedLinks = links
+                    SkippedLinks = links,
+                    Cancelled = cancelled
                 };
             }
 

@@ -113,6 +113,21 @@ namespace CleanerProWPF.Tests
         }
 
         [Fact]
+        public void Analyze_Chrome_CancelledToken_PropagatesCancelled()
+        {
+            WriteFile(@"Google\Chrome\User Data\Default\Cache\a.bin", 100);
+
+            using (var cts = new System.Threading.CancellationTokenSource())
+            {
+                cts.Cancel();
+                var result = _service.Analyze(11, CleaningService.ChromeCachePath, cts.Token);
+
+                Assert.True(result.Cancelled, "отмена кэша браузера не теряется");
+                Assert.Equal(0, result.Size);
+            }
+        }
+
+        [Fact]
         public void NeedsElevation_BrowserCaches_False()
         {
             Assert.False(_service.NeedsElevation(CleaningService.ChromeCachePath));
