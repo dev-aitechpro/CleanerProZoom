@@ -7,9 +7,9 @@
 		<Nullable>disable</Nullable>
 		<AssemblyName>CleanerNeurocode</AssemblyName>
 		<RootNamespace>CleanerProWPF</RootNamespace>
-		<Version>1.5.0</Version>
-		<FileVersion>1.5.0</FileVersion>
-		<InformationalVersion>1.5.0</InformationalVersion>
+		<Version>1.6.0</Version>
+		<FileVersion>1.6.0</FileVersion>
+		<InformationalVersion>1.6.0</InformationalVersion>
 		<Product>Cleaner Neurocode</Product>
 		<Company>Нейрокод (Dev_Ai Tech)</Company>
 		<AssemblyTitle>Cleaner Neurocode</AssemblyTitle>
