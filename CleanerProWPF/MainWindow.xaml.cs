@@ -1205,10 +1205,14 @@ namespace CleanerProWPF
                     {
                         RaisePropertyChanged(nameof(FolderMissingMark));
                         RaisePropertyChanged(nameof(FolderTooltip));
+                        RaisePropertyChanged(nameof(CanRemove));
                     }
                 }
             }
             public Visibility FolderMissingMark => IsPortable && _folderMissing ? Visibility.Visible : Visibility.Collapsed;
+
+            /// <summary>Переносимую можно удалить, только пока её папка на месте.</summary>
+            public bool CanRemove => IsPortable && !_folderMissing;
 
             public string FolderTooltip
             {
@@ -1461,6 +1465,125 @@ namespace CleanerProWPF
                 MessageBox.Show("Не удалось сохранить изменение — файл настроек недоступен.",
                     "Забыть программу", MessageBoxButton.OK, MessageBoxImage.Error);
             RefreshProgramsList();
+        }
+
+        // ---------- Удаление переносимой программы (v1.6 тикет 06) ----------
+
+        private bool _portableRemoveRunning;
+
+        /// <summary>
+        /// Полный список содержимого → корзина (или явное «насовсем») → если папка фактически
+        /// исчезла, скан Остатков; иначе «программа ещё не удалена», запись сохраняется.
+        /// </summary>
+        private async void PortableRemove_Click(object sender, RoutedEventArgs e)
+        {
+            if (_portableRemoveRunning)
+                return;
+            if (((System.Windows.FrameworkElement)sender).DataContext is not ProgramRow row || !row.IsPortable)
+                return;
+            var portable = row.Portable;
+
+            if (row.FolderMissing)
+            {
+                MessageBox.Show("Папка программы не найдена — удалять нечего.\nЗапись можно убрать кнопкой «Забыть».",
+                    "Удаление программы", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            _portableRemoveRunning = true;
+            try
+            {
+                row.StatusText = "подсчёт содержимого…";
+                row.StatusColorKey = "TextSecondary";
+
+                DeletionPreview preview;
+                try
+                {
+                    // Папка может быть большой — полный список собирается в фоне
+                    preview = await System.Threading.Tasks.Task.Run(() => _cleaning.EnumerateDeletions(portable.FolderPath, int.MaxValue));
+                }
+                catch (Exception ex)
+                {
+                    row.StatusText = "⚠️ не удалось прочитать папку";
+                    row.StatusColorKey = "AccentAmber";
+                    MessageBox.Show($"Не удалось прочитать содержимое папки:\n{ex.Message}", "Ошибка",
+                        MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+
+                if (preview.Failed)
+                {
+                    row.StatusText = "⚠️ папка недоступна";
+                    row.StatusColorKey = "AccentAmber";
+                    MessageBox.Show("Папка недоступна — удаление отменено.", "Удаление программы",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                var dialog = new PortableRemoveDialog(portable.Name, portable.FolderPath, preview) { Owner = this };
+                if (dialog.ShowDialog() != true)
+                {
+                    row.StatusText = "";
+                    return;
+                }
+                var permanent = dialog.Choice == PortableRemoveChoice.Permanent;
+
+                row.StatusText = permanent ? "удаление насовсем…" : "удаление в корзину…";
+                UninstallService.PortableRemovalResult result;
+                try
+                {
+                    var protectedNames = _portablePrograms.Select(p => p.Name).ToList();
+                    result = await System.Threading.Tasks.Task.Run(() => _uninstallService.RemovePortableProgram(portable, permanent, protectedNames));
+                }
+                catch (Exception ex)
+                {
+                    row.StatusText = "⚠️ ошибка удаления";
+                    row.StatusColorKey = "AccentAmber";
+                    MessageBox.Show($"Ошибка удаления:\n{ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+
+                if (!result.Removed)
+                {
+                    // Красная линия (Q9): папка на месте — хвосты не предлагаются, запись остаётся
+                    row.StatusText = "⚠️ папка осталась — файлы заняты";
+                    row.StatusColorKey = "AccentAmber";
+                    MessageBox.Show(
+                        "Программа ещё не удалена: часть файлов не удалось удалить — они заняты.\n" +
+                        "Закройте программу и повторите попытку.\n\n" +
+                        "Остатки не предлагаются, пока папка на месте.",
+                        "Удаление программы", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                // Запись убирается только после фактического удаления
+                if (!_portableStore.Forget(portable.FolderPath))
+                    MessageBox.Show("Программа удалена, но не удалось убрать запись о ней — файл настроек недоступен.",
+                        "Удаление программы", MessageBoxButton.OK, MessageBoxImage.Warning);
+
+                _historyStore.Append(new CleanupHistoryEntry
+                {
+                    TimeUtc = DateTime.UtcNow,
+                    Type = "uninstall",
+                    ProgramName = portable.Name + " (переносимая)",
+                    Tasks = 1,
+                    Processed = 1,
+                    Cancelled = false,
+                    FreedBytes = permanent ? preview.TotalBytes : null
+                });
+
+                RefreshProgramsList();
+                MessageBox.Show(permanent
+                        ? "✅ Программа удалена насовсем."
+                        : "✅ Программа удалена в корзину.",
+                    "Удаление программы", MessageBoxButton.OK, MessageBoxImage.Information);
+
+                await ShowLeftovers(new InstalledProgram { Name = portable.Name });
+            }
+            finally
+            {
+                _portableRemoveRunning = false;
+            }
         }
 
         // ---------- Значки программ (v1.6 тикет 02) ----------

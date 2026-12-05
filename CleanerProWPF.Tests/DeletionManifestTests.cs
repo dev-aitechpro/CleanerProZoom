@@ -30,8 +30,12 @@ namespace CleanerProWPF.Tests
 
         public void Dispose()
         {
+            // Сразу после удаления junction внутри каталога удаление самого каталога
+            // может не удаться — повторяем попытку для опустевшего каталога
             try { Directory.Delete(_dir, true); } catch { }
+            try { Directory.Delete(_dir, false); } catch { }
             try { Directory.Delete(_manifestDir, true); } catch { }
+            try { Directory.Delete(_manifestDir, false); } catch { }
         }
 
         private void WriteFile(string relativePath, int byteCount)
@@ -143,10 +147,18 @@ namespace CleanerProWPF.Tests
             File.WriteAllBytes(_manifestDir, new byte[1]);
             WriteFile("a.bin", 10);
 
-            var result = _service.Clean(1, _dir, permanent: true);
+            try
+            {
+                var result = _service.Clean(1, _dir, permanent: true);
 
-            Assert.True(result.Cleaned, "очистка важнее журнала");
-            Assert.False(File.Exists(Path.Combine(_dir, "a.bin")));
+                Assert.True(result.Cleaned, "очистка важнее журнала");
+                Assert.False(File.Exists(Path.Combine(_dir, "a.bin")));
+            }
+            finally
+            {
+                // файл-заглушку нельзя оставлять в Temp после прогона
+                try { File.Delete(_manifestDir); } catch { }
+            }
         }
     }
 }

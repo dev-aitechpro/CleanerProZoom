@@ -915,7 +915,8 @@ namespace CleanerProWPF.Services
         /// Dry-run: до 200 записей (путь + размер; ссылки — с пометкой, не раскрываются)
         /// и полные итоги по всем записям. Ничего не удаляет.
         /// </summary>
-        public DeletionPreview EnumerateDeletions(string path)
+        /// <param name="maxEntries">Сколько записей вернуть в списке; по умолчанию 200 (итоги всегда полные).</param>
+        public DeletionPreview EnumerateDeletions(string path, int maxEntries = MaxPreviewEntries)
         {
             var resolved = ResolvePath(path);
             if (IsRecycleBinTask(resolved))
@@ -966,7 +967,7 @@ namespace CleanerProWPF.Services
                         }
                         totalEntries++;
                         totalBytes += length;
-                        if (entries.Count < MaxPreviewEntries)
+                        if (entries.Count < maxEntries)
                             entries.Add(new DeletionPreviewEntry { Path = file, Size = length, IsLink = isLink });
                     }
                     foreach (var sub in Directory.EnumerateDirectories(dir))
@@ -975,7 +976,7 @@ namespace CleanerProWPF.Services
                         if (IsReparsePoint(sub))
                         {
                             totalEntries++;
-                            if (entries.Count < MaxPreviewEntries)
+                            if (entries.Count < maxEntries)
                                 entries.Add(new DeletionPreviewEntry { Path = sub, IsLink = true });
                             continue;
                         }

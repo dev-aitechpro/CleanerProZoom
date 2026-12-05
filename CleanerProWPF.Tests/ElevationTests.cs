@@ -11,15 +11,19 @@ namespace CleanerProWPF.Tests
     {
         private readonly CleaningService _service = new CleaningService();
         private readonly string _dir;
+        // манифесты удаления «насовсем» — во временную папку, а не в реальный профиль
+        private readonly string _manifestDir = Path.Combine(Path.GetTempPath(), "cn-manifest-" + Guid.NewGuid().ToString("N"));
 
         public ElevationTests()
         {
             _dir = Path.Combine(Path.GetTempPath(), "cn-elev-tests-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_dir);
+            _service.DeletionDirectory = _manifestDir;
         }
 
         public void Dispose()
         {
+            try { Directory.Delete(_manifestDir, true); } catch { }
             try { Directory.Delete(_dir, true); } catch { }
         }
 
@@ -68,7 +72,7 @@ namespace CleanerProWPF.Tests
                 new ElevatedCleanTask { Id = 3, Path = dir2 }
             }));
 
-            ElevatedCleanRunner.Run(jobsPath);
+            ElevatedCleanRunner.Run(jobsPath, new CleaningService { DeletionDirectory = _manifestDir });
 
             var resultsPath = jobsPath + ElevatedCleanRunner.ResultsSuffix;
             Assert.True(File.Exists(resultsPath), "файл результатов должен быть создан");
@@ -92,7 +96,7 @@ namespace CleanerProWPF.Tests
                 new ElevatedCleanTask { Id = 9, Path = Path.Combine(_dir, "no-such-dir") }
             }));
 
-            ElevatedCleanRunner.Run(jobsPath);
+            ElevatedCleanRunner.Run(jobsPath, new CleaningService { DeletionDirectory = _manifestDir });
 
             var results = JsonSerializer.Deserialize<List<TaskCleanResult>>(File.ReadAllText(jobsPath + ElevatedCleanRunner.ResultsSuffix));
             var single = Assert.Single(results);

@@ -15,9 +15,18 @@ namespace CleanerProWPF.Tests
     {
         private const string TestPrefix = "cn-test-";
         private readonly UninstallService _service = new UninstallService();
+        private readonly string _manifestDir = Path.Combine(Path.GetTempPath(), "cn-manifest-" + Guid.NewGuid().ToString("N"));
+
+        public UninstallServiceInventoryTests()
+        {
+            // манифесты удаления «насовсем» — во временную папку, а не в реальный профиль
+            Directory.CreateDirectory(_manifestDir);
+            _service.DeletionDirectory = _manifestDir;
+        }
 
         public void Dispose()
         {
+            try { Directory.Delete(_manifestDir, true); } catch { }
             try
             {
                 using var uninstall = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", writable: true);

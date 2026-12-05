@@ -9,15 +9,19 @@ namespace CleanerProWPF.Tests
     {
         private readonly CleaningService _service = new CleaningService();
         private readonly string _dir;
+        // манифесты удаления «насовсем» — во временную папку, а не в реальный профиль
+        private readonly string _manifestDir = Path.Combine(Path.GetTempPath(), "cn-manifest-" + Guid.NewGuid().ToString("N"));
 
         public CleaningServiceTests()
         {
             _dir = Path.Combine(Path.GetTempPath(), "cn-tests-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_dir);
+            _service.DeletionDirectory = _manifestDir;
         }
 
         public void Dispose()
         {
+            try { Directory.Delete(_manifestDir, true); } catch { }
             try { Directory.Delete(_dir, true); } catch { }
         }
 

@@ -16,14 +16,19 @@ namespace CleanerProWPF.Tests
         private readonly CleaningService _service = new CleaningService();
         private readonly string _root;      // очищаемый каталог
         private readonly string _external;  // каталог ВНЕ очищаемого — цель junction
+        private readonly string _baseDir;   // общий каталог теста — удаляется целиком
+        // манифесты удаления «насовсем» — во временную папку, а не в реальный профиль
+        private readonly string _manifestDir = Path.Combine(Path.GetTempPath(), "cn-manifest-" + Guid.NewGuid().ToString("N"));
 
         public ReparseTraversalTests()
         {
             var baseDir = Path.Combine(Path.GetTempPath(), "cn-reparse-" + Guid.NewGuid().ToString("N"));
+            _baseDir = baseDir;
             _root = Path.Combine(baseDir, "root");
             _external = Path.Combine(baseDir, "external");
             Directory.CreateDirectory(_root);
             Directory.CreateDirectory(_external);
+            _service.DeletionDirectory = _manifestDir;
         }
 
         public void Dispose()
@@ -40,6 +45,9 @@ namespace CleanerProWPF.Tests
             catch { }
             try { Directory.Delete(_root, true); } catch { }
             try { Directory.Delete(_external, true); } catch { }
+            try { Directory.Delete(_manifestDir, true); } catch { }
+            // общий каталог остаётся пустым после удаления root/external — убираем и его
+            try { Directory.Delete(_baseDir, true); } catch { }
         }
 
         private void WriteInRoot(string relativePath, int byteCount)

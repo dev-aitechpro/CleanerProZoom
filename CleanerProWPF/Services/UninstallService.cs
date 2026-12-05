@@ -47,6 +47,9 @@ namespace CleanerProWPF.Services
         /// </summary>
         public IReadOnlyList<string> ScanRoots { get; }
 
+        /// <summary>Каталог манифеста удалений для «насовсем»; null — стандартный в профиле. Переопределяется в тестах.</summary>
+        internal string DeletionDirectory { get; set; }
+
         /// <param name="scanRoots">Корни скана остатков; null — системные (см. <see cref="DefaultScanRoots"/>).</param>
         public UninstallService(IEnumerable<string> scanRoots = null)
         {
@@ -764,7 +767,7 @@ namespace CleanerProWPF.Services
                 return;
             }
 
-            var cleaning = new CleaningService();
+            var cleaning = new CleaningService { DeletionDirectory = DeletionDirectory };
             cleaning.Clean(0, path, permanent); // содержимое (внутри — reparse-безопасность, цель ссылки не затрагивается)
 
             // Ссылки внутри папки — часть остатка: удаляем саму ссылку (RemoveDirectory
@@ -791,6 +794,48 @@ namespace CleanerProWPF.Services
             {
                 // корень занят (неснятый файл) — остаётся, честный остаток
             }
+        }
+
+        // ---------- Удаление переносимой программы (v1.6 тикет 06) ----------
+
+        /// <summary>Результат удаления Зарегистрированной переносимой программы.</summary>
+        public class PortableRemovalResult
+        {
+            /// <summary>Папка программы фактически исчезла.</summary>
+            public bool Removed { get; init; }
+            /// <summary>Остатки после удаления; null — программа ещё не удалена, хвосты не ищутся.</summary>
+            public LeftoverReport Leftovers { get; init; }
+        }
+
+        /// <summary>
+        /// Удаление переносимой программы: папка целиком (в корзину или насовсем), затем —
+        /// только если папка фактически исчезла — скан Остатков по её имени.
+        /// Если что-то осталось (файл занят), скан не запускается: «программа ещё не удалена».
+        /// </summary>
+        /// <param name="protectedNames">Имена других переносимых программ; собственное имя не защищается от себя.</param>
+        public PortableRemovalResult RemovePortableProgram(PortableProgram program, bool permanent, IEnumerable<string> protectedNames = null)
+        {
+            var notRemoved = new PortableRemovalResult { Removed = false, Leftovers = null };
+            if (program == null || string.IsNullOrWhiteSpace(program.FolderPath))
+                return notRemoved;
+
+            var folder = program.FolderPath.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!DirectoryExists(folder))
+                return notRemoved;
+
+            DeleteLeftoverFiles(folder, permanent);
+            if (DirectoryExists(folder))
+                return notRemoved;
+
+            var scanTarget = new InstalledProgram { Name = program.Name };
+            var ownName = NormalizeName(program.Name);
+            var others = (protectedNames ?? Enumerable.Empty<string>())
+                .Where(n => NormalizeName(n) != ownName);
+            return new PortableRemovalResult
+            {
+                Removed = true,
+                Leftovers = FindLeftovers(scanTarget, others)
+            };
         }
 
         /// <summary>Junction, symlink, OneDrive-плейсхолдер — элемент с reparse-точкой.</summary>

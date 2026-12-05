@@ -25,6 +25,9 @@ namespace CleanerProWPF.Tests
         public void Dispose()
         {
             try { Directory.Delete(_dir, true); } catch { }
+            // после удаления junction внутри каталога рекурсивное удаление иногда
+            // оставляет сам пустой каталог — убираем и его
+            try { Directory.Delete(_dir, false); } catch { }
         }
 
         private string WriteFile(string relativePath, int byteCount)
@@ -62,6 +65,19 @@ namespace CleanerProWPF.Tests
             Assert.Equal(200, preview.Entries.Count);
             Assert.Equal(210, preview.TotalEntries);
             Assert.Equal(2100, preview.TotalBytes);
+        }
+
+        [Fact]
+        public void EnumerateDeletions_ExplicitLimit_ReturnsUpToIt()
+        {
+            // удаление переносимой программы показывает полный список содержимого (v1.6 тикет 06)
+            for (int i = 0; i < 210; i++)
+                WriteFile("f" + i.ToString("D3") + ".bin", 10);
+
+            var preview = _service.EnumerateDeletions(_dir, maxEntries: int.MaxValue);
+
+            Assert.Equal(210, preview.Entries.Count);
+            Assert.Equal(210, preview.TotalEntries);
         }
 
         [Fact]

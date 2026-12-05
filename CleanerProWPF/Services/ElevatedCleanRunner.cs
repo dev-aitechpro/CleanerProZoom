@@ -45,11 +45,16 @@ namespace CleanerProWPF.Services
 
         public static void Run(string jobsPath)
         {
+            Run(jobsPath, new CleaningService());
+        }
+
+        /// <summary>Та же работа заданным сервисом очистки — тесты подменяют каталог манифеста.</summary>
+        internal static void Run(string jobsPath, CleaningService service)
+        {
             var jobs = ReadJobs(jobsPath);
             if (jobs == null)
                 return; // файла заданий нет — результаты не пишутся, окно покажет «очистка не выполнена»
 
-            var service = new CleaningService();
             var results = new List<TaskCleanResult>();
 
             foreach (var job in jobs)

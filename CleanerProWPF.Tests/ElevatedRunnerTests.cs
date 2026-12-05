@@ -44,7 +44,8 @@ namespace CleanerProWPF.Tests
                 };
                 File.WriteAllText(jobsPath, System.Text.Json.JsonSerializer.Serialize(jobs));
 
-                ElevatedCleanRunner.Run(jobsPath);
+                // манифест — во временный каталог теста, а не в реальный профиль
+                ElevatedCleanRunner.Run(jobsPath, new CleaningService { DeletionDirectory = root });
 
                 var resultsPath = jobsPath + ElevatedCleanRunner.ResultsSuffix;
                 Assert.True(File.Exists(resultsPath), "результаты записаны рядом с файлом заданий");
