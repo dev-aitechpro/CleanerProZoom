@@ -1381,6 +1381,13 @@ namespace CleanerProWPF
             LeftoverEmpty.Visibility = report.Files.Count == 0 && report.RegistryKeys.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             LeftoverFilesHeader.Visibility = report.Files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             LeftoverKeysHeader.Visibility = report.RegistryKeys.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            // Кнопки удаления — только когда есть что удалять; пустой результат перечисляет,
+            // где искали (v1.6 тикет 01)
+            LeftoverFileButtons.Visibility = report.Files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            LeftoverSearched.Text = "Проверено: " + string.Join("; ", report.SearchedLocations);
+            LeftoverSearched.Visibility = report.Files.Count == 0 && report.RegistryKeys.Count == 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
             LeftoverPanel.Visibility = Visibility.Visible;
             return report;
         }

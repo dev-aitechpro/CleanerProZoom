@@ -39,6 +39,32 @@ namespace CleanerProWPF.Services
         };
 
         /// <summary>
+        /// Корни скана Остатков. По умолчанию — системные папки данных; тесты передают
+        /// временные, чтобы не зависеть от реального профиля пользователя.
+        /// </summary>
+        public IReadOnlyList<string> ScanRoots { get; }
+
+        /// <param name="scanRoots">Корни скана остатков; null — системные (см. <see cref="DefaultScanRoots"/>).</param>
+        public UninstallService(IEnumerable<string> scanRoots = null)
+        {
+            ScanRoots = (scanRoots ?? DefaultScanRoots())
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .Select(Path.GetFullPath)
+                .ToList();
+        }
+
+        /// <summary>Системные корни скана Остатков (папки данных всех пользователей).</summary>
+        public static IReadOnlyList<string> DefaultScanRoots()
+        {
+            return new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)
+            };
+        }
+
+        /// <summary>
         /// Инвентарь установленных программ из реестра (HKLM 64/32 + HKCU).
         /// Записи без DisplayName пропускаются; без UninstallString — помечаются.
         /// </summary>
@@ -156,11 +182,14 @@ namespace CleanerProWPF.Services
         {
             public List<LeftoverFile> Files { get; init; } = new List<LeftoverFile>();
             public List<LeftoverRegistryKey> RegistryKeys { get; init; } = new List<LeftoverRegistryKey>();
+            /// <summary>Проверенные места (папки и ключи реестра) — основа честного «не найдено».</summary>
+            public List<string> SearchedLocations { get; init; } = new List<string>();
         }
 
         /// <summary>
         /// Скан остатков по строгому сопоставлению (ADR-0005): точное нормализованное
         /// совпадение имени с DisplayName; имена других установленных программ исключаются.
+        /// В отчёте — перечень проверенных мест, чтобы «не найдено» было проверенным фактом.
         /// </summary>
         public LeftoverReport FindLeftovers(InstalledProgram program)
         {
@@ -180,15 +209,9 @@ namespace CleanerProWPF.Services
 
             var candidates = new List<string>();
 
-            foreach (var root in new[]
-                     {
-                         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)
-                     })
+            foreach (var root in ScanRoots)
             {
-                if (string.IsNullOrEmpty(root))
-                    continue;
+                report.SearchedLocations.Add(root);
                 var candidate = Path.Combine(root, program.Name);
                 if (Directory.Exists(candidate))
                     candidates.Add(candidate);
@@ -227,12 +250,11 @@ namespace CleanerProWPF.Services
                 RegistryKey key = null;
                 try
                 {
+                    var keyPath = rootName + @"\Software\" + program.Name;
+                    report.SearchedLocations.Add(keyPath);
                     key = root.OpenSubKey(@"Software" + "\\" + program.Name);
                     if (key != null)
-                        report.RegistryKeys.Add(new LeftoverRegistryKey
-                        {
-                            Path = rootName + @"\Software\" + program.Name
-                        });
+                        report.RegistryKeys.Add(new LeftoverRegistryKey { Path = keyPath });
                 }
                 catch
                 {

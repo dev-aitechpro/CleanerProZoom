@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Linq;
 using CleanerProWPF.Services;
 using Xunit;
 using Microsoft.Win32;
@@ -39,6 +38,18 @@ namespace CleanerProWPF.Tests
             if (publisher != null) key.SetValue("Publisher", publisher);
             key.SetValue("EstimatedSize", sizeKb, RegistryValueKind.DWord);
             return key;
+        }
+
+        private static string NewTempRoot()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "cn-scanroot-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            return root;
+        }
+
+        private static void DeleteTempRoot(string root)
+        {
+            try { Directory.Delete(root, true); } catch { }
         }
 
         [Fact]
@@ -115,14 +126,15 @@ namespace CleanerProWPF.Tests
         // ---------- Остатки (v1.5 тикет 03) ----------
 
         [Fact]
-        public void FindLeftovers_FindsExactNameFolder_InAppData()
+        public void FindLeftovers_FindsExactNameFolder_InScanRoot()
         {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var dir = Path.Combine(appData, "cn-leftover-test-program");
+            var root = NewTempRoot();
+            var dir = Path.Combine(root, "cn-leftover-test-program");
             Directory.CreateDirectory(dir);
             File.WriteAllBytes(Path.Combine(dir, "config.ini"), new byte[100]);
             try
             {
+                var service = new UninstallService(new[] { root });
                 var program = new InstalledProgram
                 {
                     Name = "cn-leftover-test-program",
@@ -131,39 +143,40 @@ namespace CleanerProWPF.Tests
                     HasUninstaller = true
                 };
 
-                var leftovers = _service.FindLeftovers(program);
+                var leftovers = service.FindLeftovers(program);
 
                 Assert.Contains(leftovers.Files, f => f.Path == dir);
                 Assert.True(leftovers.Files.First(f => f.Path == dir).SizeBytes >= 100);
             }
             finally
             {
-                try { Directory.Delete(dir, true); } catch { }
+                DeleteTempRoot(root);
             }
         }
 
         [Fact]
         public void FindLeftovers_StrictMatching_DoesNotFindPartialName()
         {
-            // «Mozilla Firefox» не должна находить папку «Mozilla»
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var dir = Path.Combine(appData, "cn-leftover-partial");
+            // «Mozilla Firefox» не должна находить папку «Mozilla»: приставка без слова — не совпадение
+            var root = NewTempRoot();
+            var dir = Path.Combine(root, "cn-leftover-partial");
             Directory.CreateDirectory(dir);
             try
             {
+                var service = new UninstallService(new[] { root });
                 var program = new InstalledProgram
                 {
                     Name = "cn-leftover-partial-test-program",
                     RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\cn-test-none"
                 };
 
-                var leftovers = _service.FindLeftovers(program);
+                var leftovers = service.FindLeftovers(program);
 
                 Assert.Empty(leftovers.Files);
             }
             finally
             {
-                try { Directory.Delete(dir, true); } catch { }
+                DeleteTempRoot(root);
             }
         }
 
@@ -174,24 +187,25 @@ namespace CleanerProWPF.Tests
             var key = CreateTestEntry("twin", "CN Двойник Программа");
             key.Close();
 
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var dir = Path.Combine(appData, "CN Двойник Программа");
+            var root = NewTempRoot();
+            var dir = Path.Combine(root, "CN Двойник Программа");
             Directory.CreateDirectory(dir);
             try
             {
+                var service = new UninstallService(new[] { root });
                 var program = new InstalledProgram
                 {
                     Name = "совершенно-другая-программа",
                     RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\cn-test-none"
                 };
 
-                var leftovers = _service.FindLeftovers(program);
+                var leftovers = service.FindLeftovers(program);
 
                 Assert.DoesNotContain(leftovers.Files, f => f.Path == dir);
             }
             finally
             {
-                try { Directory.Delete(dir, true); } catch { }
+                DeleteTempRoot(root);
             }
         }
 
@@ -227,6 +241,62 @@ namespace CleanerProWPF.Tests
 
             Assert.Empty(leftovers.Files);
             Assert.Empty(leftovers.RegistryKeys);
+        }
+
+        // ---------- Честный пустой результат (v1.6 тикет 01) ----------
+
+        [Fact]
+        public void FindLeftovers_NothingFound_ReportsSearchedLocations()
+        {
+            var root = NewTempRoot();
+            try
+            {
+                var service = new UninstallService(new[] { root });
+                var program = new InstalledProgram
+                {
+                    Name = "cn-nothing-matches-this-name-xyz",
+                    RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\cn-test-none"
+                };
+
+                var leftovers = service.FindLeftovers(program);
+
+                Assert.Empty(leftovers.Files);
+                Assert.Contains(root, leftovers.SearchedLocations);
+                Assert.Contains(leftovers.SearchedLocations, l => l.StartsWith(@"HKEY_CURRENT_USER\Software\"));
+                Assert.Contains(leftovers.SearchedLocations, l => l.StartsWith(@"HKEY_LOCAL_MACHINE\Software\"));
+            }
+            finally
+            {
+                DeleteTempRoot(root);
+            }
+        }
+
+        [Fact]
+        public void FindLeftovers_ScansOnlyGivenRoots_NotSystemAppData()
+        {
+            // Папка лежит в реальном AppData, но сервису передан другой корень — не найдена
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var dir = Path.Combine(appData, "cn-foreign-root-program");
+            Directory.CreateDirectory(dir);
+            var root = NewTempRoot();
+            try
+            {
+                var service = new UninstallService(new[] { root });
+                var program = new InstalledProgram
+                {
+                    Name = "cn-foreign-root-program",
+                    RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\cn-test-none"
+                };
+
+                var leftovers = service.FindLeftovers(program);
+
+                Assert.Empty(leftovers.Files);
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+                DeleteTempRoot(root);
+            }
         }
 
         // ---------- Удаление остатков-файлов (v1.5 тикет 04) ----------
@@ -329,25 +399,26 @@ namespace CleanerProWPF.Tests
             CreateTestEntry("self1", "CN Дубль Программа");
             CreateTestEntry("self2", "CN Дубль Программа");
 
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var dir = Path.Combine(appData, "CN Дубль Программа");
+            var root = NewTempRoot();
+            var dir = Path.Combine(root, "CN Дубль Программа");
             Directory.CreateDirectory(dir);
             File.WriteAllBytes(Path.Combine(dir, "data.bin"), new byte[50]);
             try
             {
+                var service = new UninstallService(new[] { root });
                 var program = new InstalledProgram
                 {
                     Name = "CN Дубль Программа",
                     RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\cn-test-self1"
                 };
 
-                var leftovers = _service.FindLeftovers(program);
+                var leftovers = service.FindLeftovers(program);
 
                 Assert.Contains(leftovers.Files, f => f.Path == dir);
             }
             finally
             {
-                try { Directory.Delete(dir, true); } catch { }
+                DeleteTempRoot(root);
             }
         }
 
