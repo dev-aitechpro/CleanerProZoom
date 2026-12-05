@@ -63,27 +63,11 @@ namespace CleanerProWPF.Services
 
         public void Save(CleanerSettings settings)
         {
-            var tempPath = _filePath + ".tmp";
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(_filePath));
-
-                // Атомарная запись (v1.2 тикет 02): temp-файл рядом + Replace/Move —
-                // сбой в момент записи не оставляет битый JSON: либо старый валидный,
-                // либо новый валидный.
-                var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(tempPath, json);
-                if (File.Exists(_filePath))
-                    File.Replace(tempPath, _filePath, null);
-                else
-                    File.Move(tempPath, _filePath);
-            }
-            catch
-            {
-                // Настройки не критичны для работы: залоченный/недоступный файл не должен ронять приложение.
-                try { File.Delete(tempPath); } catch { }
-                System.Diagnostics.Debug.WriteLine("Не удалось сохранить настройки");
-            }
+            // Атомарная запись (v1.2 тикет 02, AtomicFile): temp-файл рядом + Replace/Move —
+            // сбой в момент записи не оставляет битый JSON: либо старый валидный, либо новый.
+            // Настройки не критичны для работы: залоченный/недоступный файл не должен ронять приложение.
+            var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
+            AtomicFile.WriteAllText(_filePath, json);
         }
     }
 }

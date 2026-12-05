@@ -213,7 +213,12 @@ namespace CleanerProWPF.Services
         /// и вложенная папка издателя. Имена других установленных программ исключаются
         /// на обоих уровнях. В отчёте — перечень проверенных мест.
         /// </summary>
-        public LeftoverReport FindLeftovers(InstalledProgram program)
+        /// <param name="program">Программа, остатки которой ищутся.</param>
+        /// <param name="protectedNames">
+        /// Имена Зарегистрированных переносимых программ: папка с таким именем им принадлежит,
+        /// даже если совпадает с именем удаляемой программы.
+        /// </param>
+        public LeftoverReport FindLeftovers(InstalledProgram program, IEnumerable<string> protectedNames = null)
         {
             var report = new LeftoverReport();
             if (program == null || string.IsNullOrWhiteSpace(program.Name))
@@ -230,6 +235,13 @@ namespace CleanerProWPF.Services
                 .Select(p => NormalizeName(p.Name))
                 .Where(n => n.Length > 0 && n != normalized)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // Переносимые двойники — другие программы, даже с тем же именем: не отфильтровываются
+            foreach (var name in protectedNames ?? Enumerable.Empty<string>())
+            {
+                var normalizedProtected = NormalizeName(name);
+                if (normalizedProtected.Length > 0)
+                    otherProgramNames.Add(normalizedProtected);
+            }
 
             var candidates = new List<(string Path, LeftoverConfidence Confidence)>();
 
@@ -329,6 +341,42 @@ namespace CleanerProWPF.Services
             }
 
             return "";
+        }
+
+        /// <summary>
+        /// Источник значка Зарегистрированной переносимой программы: выбранный exe
+        /// (существующий) → первый exe в папке → пусто.
+        /// </summary>
+        public string ResolveIconSource(PortableProgram program)
+        {
+            if (program == null || string.IsNullOrWhiteSpace(program.FolderPath))
+                return "";
+
+            if (!string.IsNullOrWhiteSpace(program.ExePath) && File.Exists(program.ExePath))
+                return program.ExePath;
+
+            var folder = program.FolderPath;
+            if (!Directory.Exists(folder))
+                return "";
+            try
+            {
+                return Directory.EnumerateFiles(folder, "*.exe")
+                    .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault() ?? "";
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        /// <summary>Место хранения переносимой программы — её папка, пока она существует.</summary>
+        public string ResolveInstallFolder(PortableProgram program)
+        {
+            if (program == null || string.IsNullOrWhiteSpace(program.FolderPath))
+                return "";
+            var folder = program.FolderPath.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return DirectoryExists(folder) ? folder : "";
         }
 
         /// <summary>
@@ -467,6 +515,135 @@ namespace CleanerProWPF.Services
             } while (current != previous);
 
             return current;
+        }
+
+        // ---------- Переносимые программы: допуск папки (v1.6 тикет 05) ----------
+
+        /// <summary>Результат проверки допуска папки для Зарегистрированной переносимой программы.</summary>
+        public class FolderAdmission
+        {
+            public bool Allowed { get; init; }
+            /// <summary>Причина отказа — показывается пользователю; пусто, если допуск дан.</summary>
+            public string Reason { get; init; } = "";
+            /// <summary>Папка, о которой принято решение (для exe — его каталог), без концевого слэша.</summary>
+            public string Folder { get; init; } = "";
+        }
+
+        /// <summary>
+        /// Можно ли зарегистрировать папку как переносимую программу. Запрещены: корень диска,
+        /// профиль пользователя и его стандартные подпапки (и всё, что их содержит), системные
+        /// папки, а также папка, внутри которой лежит другая известная программа — иначе
+        /// удаление снесло бы чужое. Отказ всегда объясняется.
+        /// </summary>
+        /// <param name="path">Папка или исполняемый файл (тогда проверяется его каталог).</param>
+        /// <param name="knownProgramFolders">Папки известных программ: установленные и другие переносимые.</param>
+        public FolderAdmission CheckPortableFolder(string path, IEnumerable<string> knownProgramFolders = null)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return Refuse(path ?? "", "Папка не указана.");
+
+            string folder;
+            try
+            {
+                folder = path.Trim();
+                if (File.Exists(folder))
+                    folder = Path.GetDirectoryName(folder);
+                folder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            catch
+            {
+                return Refuse(path, "Недопустимый путь.");
+            }
+
+            if (!Directory.Exists(folder))
+                return Refuse(folder, "Папка не существует.");
+
+            var root = Path.GetPathRoot(folder)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(folder, root, StringComparison.OrdinalIgnoreCase))
+                return Refuse(folder, "Это корень диска. Укажите папку самой программы.");
+
+            foreach (var (systemPath, title, hard) in SystemLocations())
+            {
+                if (string.IsNullOrEmpty(systemPath))
+                    continue;
+                var location = systemPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+                // сам каталог или то, что его содержит (C:\\Users содержит профили)
+                if (SameFolder(location, folder) || IsInside(location, folder))
+                    return Refuse(folder, $"«{title}» — не место переносимой программы. Укажите папку самой программы.");
+
+                // внутри Windows и Program Files переносимых программ не бывает
+                if (hard && IsInside(folder, location))
+                    return Refuse(folder, $"Это внутри «{title}». Укажите папку самой программы.");
+            }
+
+            foreach (var known in knownProgramFolders ?? Enumerable.Empty<string>())
+            {
+                if (string.IsNullOrWhiteSpace(known))
+                    continue;
+                string knownFolder;
+                try
+                {
+                    knownFolder = Path.GetFullPath(known).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                var title = Path.GetFileName(knownFolder);
+                if (SameFolder(knownFolder, folder))
+                    return Refuse(folder, $"Эта папка уже принадлежит программе «{title}».");
+                if (IsInside(knownFolder, folder))
+                    return Refuse(folder, $"Внутри находится другая программа — «{title}». Укажите папку самой программы.");
+            }
+
+            return new FolderAdmission { Allowed = true, Folder = folder };
+        }
+
+        private static FolderAdmission Refuse(string folder, string reason)
+        {
+            return new FolderAdmission { Allowed = false, Reason = reason, Folder = folder ?? "" };
+        }
+
+        /// <summary>child лежит строго внутри parent.</summary>
+        private static bool IsInside(string child, string parent)
+        {
+            if (string.IsNullOrEmpty(child) || string.IsNullOrEmpty(parent))
+                return false;
+            return child.StartsWith(parent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || child.StartsWith(parent + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool SameFolder(string a, string b)
+        {
+            return string.Equals(
+                (a ?? "").TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                (b ?? "").TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Места, которые нельзя регистрировать как переносимую программу:
+        /// (путь, название для объяснения, «жёсткое» — внутри него тоже запрещено).
+        /// </summary>
+        private static IEnumerable<(string Path, string Title, bool Hard)> SystemLocations()
+        {
+            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Windows", true);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Program Files", true);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Program Files (x86)", true);
+            yield return (profile, "профиль пользователя", false);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Рабочий стол", false);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Документы", false);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Музыка", false);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Изображения", false);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Видео", false);
+            if (!string.IsNullOrEmpty(profile))
+                yield return (Path.Combine(profile, "Downloads"), "Загрузки", false);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ProgramData", false);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AppData", false);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AppData\\Local", false);
         }
 
         /// <summary>Нормализация имени для сопоставления: обрезка, нижний регистр.</summary>

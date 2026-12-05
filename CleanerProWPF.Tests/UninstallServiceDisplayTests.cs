@@ -121,6 +121,82 @@ namespace CleanerProWPF.Tests
             Assert.Equal("", _service.ResolveIconSource(program));
         }
 
+        // ---------- Переносимая программа: значок и папка ----------
+
+        [Fact]
+        public void ResolveIconSource_PortableWithExe_UsesIt()
+        {
+            var dir = TempDir();
+            try
+            {
+                var exe = Path.Combine(dir, "launcher.exe");
+                File.WriteAllBytes(exe, new byte[1]);
+                File.WriteAllBytes(Path.Combine(dir, "aaa.exe"), new byte[1]);
+                var program = new PortableProgram { Name = "P", FolderPath = dir, ExePath = exe };
+
+                Assert.Equal(exe, _service.ResolveIconSource(program));
+            }
+            finally { Delete(dir); }
+        }
+
+        [Fact]
+        public void ResolveIconSource_PortableWithoutExe_UsesFirstExeInFolder()
+        {
+            var dir = TempDir();
+            try
+            {
+                File.WriteAllBytes(Path.Combine(dir, "zz.exe"), new byte[1]);
+                File.WriteAllBytes(Path.Combine(dir, "aa.exe"), new byte[1]);
+                var program = new PortableProgram { Name = "P", FolderPath = dir };
+
+                Assert.Equal(Path.Combine(dir, "aa.exe"), _service.ResolveIconSource(program));
+            }
+            finally { Delete(dir); }
+        }
+
+        [Fact]
+        public void ResolveIconSource_PortableExeMissing_FallsBackToFolderExe()
+        {
+            var dir = TempDir();
+            try
+            {
+                File.WriteAllBytes(Path.Combine(dir, "app.exe"), new byte[1]);
+                var program = new PortableProgram { Name = "P", FolderPath = dir, ExePath = Path.Combine(dir, "moved-away.exe") };
+
+                Assert.Equal(Path.Combine(dir, "app.exe"), _service.ResolveIconSource(program));
+            }
+            finally { Delete(dir); }
+        }
+
+        [Fact]
+        public void ResolveIconSource_PortableFolderMissing_ReturnsEmpty()
+        {
+            var program = new PortableProgram { Name = "P", FolderPath = Path.Combine(Path.GetTempPath(), "cn-nowhere-" + Guid.NewGuid().ToString("N")) };
+
+            Assert.Equal("", _service.ResolveIconSource(program));
+        }
+
+        [Fact]
+        public void ResolveInstallFolder_PortableFolderExists_ReturnsIt()
+        {
+            var dir = TempDir();
+            try
+            {
+                var program = new PortableProgram { Name = "P", FolderPath = dir };
+
+                Assert.Equal(dir, _service.ResolveInstallFolder(program));
+            }
+            finally { Delete(dir); }
+        }
+
+        [Fact]
+        public void ResolveInstallFolder_PortableFolderMissing_ReturnsEmpty()
+        {
+            var program = new PortableProgram { Name = "P", FolderPath = Path.Combine(Path.GetTempPath(), "cn-nowhere-" + Guid.NewGuid().ToString("N")) };
+
+            Assert.Equal("", _service.ResolveInstallFolder(program));
+        }
+
         // ---------- Место хранения: InstallLocation → папка деинсталлятора → пусто ----------
 
         [Fact]

@@ -175,6 +175,37 @@ namespace CleanerProWPF.Tests
             Assert.Empty(leftovers.Files);
         }
 
+        // ---------- Защита имён зарегистрированных переносимых программ ----------
+
+        [Theory]
+        [InlineData("Foo")]          // точное совпадение имени
+        [InlineData("Foo (x64)")]    // базовое имя (уровень «Похоже»)
+        public void FindLeftovers_FolderOfPortableProgramWithSameName_NotOffered(string programName)
+        {
+            // Удаляем установленную «Foo», но рядом живёт переносимая «Foo»:
+            // папка с её именем — её данные, не остаток
+            var service = ServiceWithRoot(out var root);
+            Folder(root, "Foo");
+
+            var leftovers = service.FindLeftovers(Program(programName), protectedNames: new[] { "Foo" });
+
+            Assert.Empty(leftovers.Files);
+        }
+
+        [Theory]
+        [InlineData("Foo")]
+        [InlineData("Foo (x64)")]
+        public void FindLeftovers_WithoutPortableNames_SameFolderIsOffered(string programName)
+        {
+            // контроль: без переносимого двойника та же папка — обычный остаток
+            var service = ServiceWithRoot(out var root);
+            Folder(root, "Foo");
+
+            var leftovers = service.FindLeftovers(Program(programName));
+
+            Assert.Single(leftovers.Files);
+        }
+
         // ---------- Реестр: только точно ----------
 
         [Fact]

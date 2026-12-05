@@ -415,6 +415,7 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="ProgramsSearch" Grid.Column="0"
                                      Background="{DynamicResource BgPanel}" Foreground="{DynamicResource TextPrimary}"
@@ -423,7 +424,19 @@
                                      TextChanged="ProgramsSearch_TextChanged"/>
                             <TextBlock x:Name="ProgramsSearchPlaceholder" Text="Поиск программы…" Margin="12,0,0,0" FontSize="13" Foreground="{DynamicResource TextSecondary}"
                                        VerticalAlignment="Center" IsHitTestVisible="False"/>
-                            <Button x:Name="ProgramsRefresh" Grid.Column="1" Content="Обновить" Click="ProgramsRefresh_Click"
+                            <!-- Зарегистрированная переносимая программа (v1.6 тикет 05): папка или exe -->
+                            <Button x:Name="ProgramsAdd" Grid.Column="1" Content="＋ Добавить программу" Click="ProgramsAdd_Click"
+                                    Background="{DynamicResource BgAccentPanel}" Foreground="{DynamicResource TextPrimary}"
+                                    BorderBrush="{DynamicResource BorderColor}" BorderThickness="1"
+                                    Padding="14,8" FontSize="13" Cursor="Hand" Margin="10,0,0,0">
+                                <Button.ContextMenu>
+                                    <ContextMenu x:Name="ProgramsAddMenu">
+                                        <MenuItem Header="Папку программы…" Click="PortableAddFolder_Click"/>
+                                        <MenuItem Header="Исполняемый файл (.exe)…" Click="PortableAddExe_Click"/>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                            <Button x:Name="ProgramsRefresh" Grid.Column="2" Content="Обновить" Click="ProgramsRefresh_Click"
                                     Background="{DynamicResource BgAccentPanel}" Foreground="{DynamicResource TextPrimary}"
                                     BorderBrush="{DynamicResource BorderColor}" BorderThickness="1"
                                     Padding="14,8" FontSize="13" Cursor="Hand" Margin="10,0,0,0"/>
@@ -456,6 +469,12 @@
                                                         <TextBlock Text="  ·  деинсталлятор отсутствует" FontSize="12"
                                                                    Foreground="{DynamicResource AccentAmber}"
                                                                    Visibility="{Binding NoUninstallerMark}"/>
+                                                        <TextBlock Text="  ·  переносимая" FontSize="12"
+                                                                   Foreground="{DynamicResource TextLink}"
+                                                                   Visibility="{Binding PortableMark}"/>
+                                                        <TextBlock Text="  ·  папка не найдена" FontSize="12"
+                                                                   Foreground="{DynamicResource AccentAmber}"
+                                                                   Visibility="{Binding FolderMissingMark}"/>
                                                     </StackPanel>
                                                     <!-- Место хранения (v1.6 тикет 03): открыть папку в Проводнике; неизвестно — кнопка отключена -->
                                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
@@ -482,8 +501,9 @@
                                                         </TextBlock>
                                                     </StackPanel>
                                                 </StackPanel>
+                                                <!-- Действия: установленная — деинсталляция; переносимая — забыть (удаление — тикет 06) -->
                                                 <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                            Margin="0,0,12,0" MinWidth="110">
+                                                            Margin="0,0,12,0" MinWidth="110" Visibility="{Binding InstalledActions}">
                                                     <Button Content="Деинсталлировать" Click="Deinstall_Click"
                                                             IsEnabled="{Binding HasUninstaller}"
                                                             Background="{DynamicResource BgAccentPanel}" Foreground="{DynamicResource TextPrimary}"
@@ -494,6 +514,16 @@
                                                                Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right" Margin="0,6,0,0"/>
                                                     <TextBlock Text="{Binding StatusText}" FontSize="11" HorizontalAlignment="Right"
                                                                Foreground="{Binding StatusBrush}" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                            Margin="0,0,12,0" MinWidth="110" Visibility="{Binding PortableActions}">
+                                                    <Button Content="Забыть" Click="PortableForget_Click"
+                                                            Background="{DynamicResource BgAccentPanel}" Foreground="{DynamicResource TextPrimary}"
+                                                            BorderBrush="{DynamicResource BorderColor}" BorderThickness="1"
+                                                            Padding="10,5" FontSize="12" Cursor="Hand"
+                                                            HorizontalAlignment="Right"/>
+                                                    <TextBlock Text="{Binding StatusText}" FontSize="11" HorizontalAlignment="Right"
+                                                               Foreground="{Binding StatusBrush}" TextTrimming="CharacterEllipsis" Margin="0,6,0,0"/>
                                                 </StackPanel>
                                             </Grid>
                                         </Border>

@@ -18,6 +18,9 @@ namespace CleanerProWPF
     {
         private readonly CleaningService _cleaning = new CleaningService();
         private readonly UninstallService _uninstallService = new UninstallService();
+        // Зарегистрированные переносимые программы (v1.6 тикет 05): хранилище и текущий список
+        private readonly PortableProgramStore _portableStore = new PortableProgramStore();
+        private List<PortableProgram> _portablePrograms = new List<PortableProgram>();
         private readonly SettingsStore _settingsStore = new SettingsStore();
         private readonly HistoryStore _historyStore = new HistoryStore();
         private readonly UpdateChecker _updateChecker = new UpdateChecker();
@@ -1146,14 +1149,76 @@ namespace CleanerProWPF
         // ---------- Секция «Программы» (v1.5 тикет 01) ----------
 
         /// <summary>Строка списка программ: DTO сервиса + статус деинсталляции с INPC (v1.5 тикет 02).</summary>
+        /// <summary>
+        /// Строка списка программ: Установленная программа или Зарегистрированная переносимая
+        /// (v1.6 тикет 05) + статус действия с INPC (v1.5 тикет 02).
+        /// </summary>
         public class ProgramRow : ObservableObject
         {
             public InstalledProgram Program { get; init; }
-            public string Name => Program.Name;
-            public string Publisher => string.IsNullOrEmpty(Program.Publisher) ? "—" : Program.Publisher;
-            public string SizeText => Program.EstimatedSizeBytes > 0 ? CleaningService.FormatSize(Program.EstimatedSizeBytes) : "—";
-            public bool HasUninstaller => Program.HasUninstaller;
-            public Visibility NoUninstallerMark => Program.HasUninstaller ? Visibility.Collapsed : Visibility.Visible;
+
+            /// <summary>Заполнен только для переносимой программы; null — установленная.</summary>
+            public PortableProgram Portable { get; init; }
+            public bool IsPortable => Portable != null;
+
+            public string Name => IsPortable ? Portable.Name : Program.Name;
+            public string Publisher
+            {
+                get
+                {
+                    if (IsPortable)
+                        return Portable.FolderPath;
+                    return string.IsNullOrEmpty(Program.Publisher) ? "—" : Program.Publisher;
+                }
+            }
+
+            public string SizeText
+            {
+                get
+                {
+                    if (IsPortable)
+                        return "";
+                    return Program.EstimatedSizeBytes > 0 ? CleaningService.FormatSize(Program.EstimatedSizeBytes) : "—";
+                }
+            }
+
+            public bool HasUninstaller => !IsPortable && Program.HasUninstaller;
+
+            /// <summary>Пометка «деинсталлятор отсутствует» — только у установленных без деинсталлятора.</summary>
+            public Visibility NoUninstallerMark => !IsPortable && !Program.HasUninstaller ? Visibility.Visible : Visibility.Collapsed;
+
+            /// <summary>Пометка «переносимая» в строке.</summary>
+            public Visibility PortableMark => IsPortable ? Visibility.Visible : Visibility.Collapsed;
+
+            /// <summary>Кнопки установленной программы (деинсталляция) / переносимой (удаление, забыть).</summary>
+            public Visibility InstalledActions => IsPortable ? Visibility.Collapsed : Visibility.Visible;
+            public Visibility PortableActions => IsPortable ? Visibility.Visible : Visibility.Collapsed;
+
+            private bool _folderMissing;
+            /// <summary>Папка переносимой программы не найдена (удалена вручную, диск отключён).</summary>
+            public bool FolderMissing
+            {
+                get { return _folderMissing; }
+                set
+                {
+                    if (Set(ref _folderMissing, value))
+                    {
+                        RaisePropertyChanged(nameof(FolderMissingMark));
+                        RaisePropertyChanged(nameof(FolderTooltip));
+                    }
+                }
+            }
+            public Visibility FolderMissingMark => IsPortable && _folderMissing ? Visibility.Visible : Visibility.Collapsed;
+
+            public string FolderTooltip
+            {
+                get
+                {
+                    if (HasInstallFolder)
+                        return InstallFolder;
+                    return IsPortable ? "Папка не найдена — возможно, удалена вручную или отключён диск" : "Место установки неизвестно";
+                }
+            }
 
             /// <summary>
             /// Источник значка (путь exe/dll/ico); пустая строка — заглушка;
@@ -1187,7 +1252,6 @@ namespace CleanerProWPF
                 }
             }
             public bool HasInstallFolder => !string.IsNullOrEmpty(InstallFolder);
-            public string FolderTooltip => HasInstallFolder ? InstallFolder : "Место установки неизвестно";
 
             private string _statusText = "";
             public string StatusText
@@ -1272,6 +1336,7 @@ namespace CleanerProWPF
                 _allPrograms = _uninstallService.ListInstalledPrograms()
                     .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
                     .ToList();
+                _portablePrograms = _portableStore.Load();
             }
             catch (Exception ex)
             {
@@ -1285,15 +1350,117 @@ namespace CleanerProWPF
         private void ApplyProgramsFilter()
         {
             var filter = (ProgramsSearch.Text ?? "").Trim();
-            IEnumerable<InstalledProgram> filtered = _allPrograms;
-            if (filter.Length > 0)
-                filtered = filtered.Where(p => p.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                                            || p.Publisher.Contains(filter, StringComparison.OrdinalIgnoreCase));
-            var rows = filtered
+
+            bool Matches(string name, string publisher)
+                => filter.Length == 0
+                   || name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                   || publisher.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+            // Установленные и переносимые — в одном списке, по имени
+            var rows = _allPrograms
+                .Where(p => Matches(p.Name, p.Publisher))
                 .Select(p => new ProgramRow { Program = p })
+                .Concat(_portablePrograms
+                    .Where(p => Matches(p.Name, p.FolderPath))
+                    .Select(p => new ProgramRow { Portable = p }))
+                .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             ProgramsList.ItemsSource = rows;
             StartIconLoading(rows);
+        }
+
+        // ---------- Зарегистрированные переносимые программы (v1.6 тикет 05) ----------
+
+        private void ProgramsAdd_Click(object sender, RoutedEventArgs e)
+        {
+            ProgramsAddMenu.PlacementTarget = ProgramsAdd;
+            ProgramsAddMenu.IsOpen = true;
+        }
+
+        private void PortableAddFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFolderDialog
+            {
+                Title = "Выберите папку переносимой программы",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyComputer)
+            };
+            if (dialog.ShowDialog(this) == true)
+                _ = RegisterPortableAsync(dialog.FolderName, exePath: "");
+        }
+
+        private void PortableAddExe_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Выберите исполняемый файл переносимой программы",
+                Filter = "Программы (*.exe)|*.exe",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyComputer)
+            };
+            if (dialog.ShowDialog(this) == true)
+                _ = RegisterPortableAsync(dialog.FileName, exePath: dialog.FileName);
+        }
+
+        /// <summary>
+        /// Регистрация переносимой программы: допуск папки (с объяснением отказа) → имя → запись.
+        /// Проверка допуска идёт в фоне: собирает папки всех известных программ с диска.
+        /// </summary>
+        private async System.Threading.Tasks.Task RegisterPortableAsync(string path, string exePath)
+        {
+            var installed = _allPrograms;
+            var portables = _portablePrograms;
+            var admission = await System.Threading.Tasks.Task.Run(() =>
+            {
+                var known = installed
+                    .Select(p => _uninstallService.ResolveInstallFolder(p))
+                    .Where(f => f.Length > 0)
+                    .Concat(portables.Select(p => p.FolderPath));
+                return _uninstallService.CheckPortableFolder(path, known);
+            });
+
+            if (!admission.Allowed)
+            {
+                MessageBox.Show(
+                    "Эта папка не подходит для переносимой программы.\n\n" + admission.Reason,
+                    "Добавление программы", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var suggestedName = exePath.Length > 0
+                ? System.IO.Path.GetFileNameWithoutExtension(exePath)
+                : System.IO.Path.GetFileName(admission.Folder);
+            var nameDialog = new PortableNameDialog(admission.Folder, suggestedName) { Owner = this };
+            if (nameDialog.ShowDialog() != true)
+                return;
+
+            var saved = _portableStore.Add(new PortableProgram
+            {
+                Name = nameDialog.ProgramName,
+                FolderPath = admission.Folder,
+                ExePath = exePath
+            });
+            if (!saved)
+            {
+                MessageBox.Show("Не удалось сохранить запись о программе — файл настроек недоступен.",
+                    "Добавление программы", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            RefreshProgramsList();
+        }
+
+        private void PortableForget_Click(object sender, RoutedEventArgs e)
+        {
+            if (((System.Windows.FrameworkElement)sender).DataContext is not ProgramRow row || !row.IsPortable)
+                return;
+            var confirm = MessageBox.Show(
+                $"Убрать «{row.Name}» из списка?\n\nПапка на диске не трогается.",
+                "Забыть программу", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            if (confirm != MessageBoxResult.Yes)
+                return;
+
+            if (!_portableStore.Forget(row.Portable.FolderPath))
+                MessageBox.Show("Не удалось сохранить изменение — файл настроек недоступен.",
+                    "Забыть программу", MessageBoxButton.OK, MessageBoxImage.Error);
+            RefreshProgramsList();
         }
 
         // ---------- Значки программ (v1.6 тикет 02) ----------
@@ -1321,9 +1488,35 @@ namespace CleanerProWPF
                     if (cts.IsCancellationRequested)
                         return;
 
-                    // Строка уже знает источник (задан при создании) — иначе разрешаем здесь, в фоне
-                    if (row.IconPath == null)
-                        row.IconPath = ResolveIconPathCached(row.Program);
+                    if (row.IsPortable)
+                    {
+                        // Переносимая: значок из её exe, место хранения — сама запись;
+                        // отсутствующая папка помечается (без кэша: обращение одно)
+                        if (row.IconPath == null)
+                            row.IconPath = _uninstallService.ResolveIconSource(row.Portable);
+                        var portableFolder = _uninstallService.ResolveInstallFolder(row.Portable);
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (cts.IsCancellationRequested)
+                                return;
+                            row.InstallFolder = portableFolder;
+                            row.FolderMissing = portableFolder.Length == 0;
+                        }), System.Windows.Threading.DispatcherPriority.Background);
+                    }
+                    else
+                    {
+                        // Строка уже знает источник (задан при создании) — иначе разрешаем здесь, в фоне
+                        if (row.IconPath == null)
+                            row.IconPath = ResolveIconPathCached(row.Program);
+
+                        // Место хранения разрешается там же, в фоне: обращение к диску
+                        var folder = row.InstallFolder ?? ResolveInstallFolderCached(row.Program);
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (!cts.IsCancellationRequested && row.InstallFolder == null)
+                                row.InstallFolder = folder;
+                        }), System.Windows.Threading.DispatcherPriority.Background);
+                    }
 
                     var cached = ProgramIconExtractor.FromCache(row.IconPath);
                     if (cached != null)
@@ -1336,14 +1529,6 @@ namespace CleanerProWPF
                         if (icon != null)
                             ShowIcon(row, icon, cts);
                     }
-
-                    // Место хранения разрешается там же, в фоне: обращение к диску
-                    var folder = row.InstallFolder ?? ResolveInstallFolderCached(row.Program);
-                    Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        if (!cts.IsCancellationRequested && row.InstallFolder == null)
-                            row.InstallFolder = folder;
-                    }), System.Windows.Threading.DispatcherPriority.Background);
                 }
             });
         }
@@ -1548,7 +1733,8 @@ namespace CleanerProWPF
         private async System.Threading.Tasks.Task<UninstallService.LeftoverReport> ShowLeftovers(InstalledProgram program)
         {
             // Скан может пройти по крупным папкам — в фоне (паттерн TIC-04)
-            var report = await System.Threading.Tasks.Task.Run(() => _uninstallService.FindLeftovers(program));
+            var report = await System.Threading.Tasks.Task.Run(() =>
+                _uninstallService.FindLeftovers(program, _portablePrograms.Select(p => p.Name)));
             _leftoverProgram = program;
             _leftoverReport = report;
 
