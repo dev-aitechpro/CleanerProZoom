@@ -120,5 +120,77 @@ namespace CleanerProWPF.Tests
 
             Assert.Equal("", _service.ResolveIconSource(program));
         }
+
+        // ---------- Место хранения: InstallLocation → папка деинсталлятора → пусто ----------
+
+        [Fact]
+        public void ResolveInstallFolder_InstallLocationExists_ReturnsIt()
+        {
+            var dir = TempDir();
+            var other = TempDir();
+            try
+            {
+                File.WriteAllBytes(Path.Combine(other, "unins.exe"), new byte[1]);
+                var program = new InstalledProgram
+                {
+                    Name = "P",
+                    InstallLocation = dir + Path.DirectorySeparatorChar, // реестр часто хранит с концевым слэшем
+                    UninstallString = "\"" + Path.Combine(other, "unins.exe") + "\" /S"
+                };
+
+                Assert.Equal(dir, _service.ResolveInstallFolder(program));
+            }
+            finally { Delete(dir); Delete(other); }
+        }
+
+        [Fact]
+        public void ResolveInstallFolder_NoInstallLocation_UsesUninstallerFolder()
+        {
+            var dir = TempDir();
+            try
+            {
+                var exe = Path.Combine(dir, "My App", "unins000.exe");
+                Directory.CreateDirectory(Path.GetDirectoryName(exe));
+                File.WriteAllBytes(exe, new byte[1]);
+                var program = new InstalledProgram
+                {
+                    Name = "P",
+                    UninstallString = "\"" + exe + "\" /S"
+                };
+
+                Assert.Equal(Path.GetDirectoryName(exe), _service.ResolveInstallFolder(program));
+            }
+            finally { Delete(dir); }
+        }
+
+        [Fact]
+        public void ResolveInstallFolder_MissingInstallLocation_FallsBackToUninstallerFolder()
+        {
+            var dir = TempDir();
+            try
+            {
+                var exe = Path.Combine(dir, "unins.exe");
+                File.WriteAllBytes(exe, new byte[1]);
+                var program = new InstalledProgram
+                {
+                    Name = "P",
+                    InstallLocation = Path.Combine(dir, "moved-away"),
+                    UninstallString = "\"" + exe + "\""
+                };
+
+                Assert.Equal(dir, _service.ResolveInstallFolder(program));
+            }
+            finally { Delete(dir); }
+        }
+
+        [Theory]
+        [InlineData("MsiExec.exe /I{00000000-0000-0000-0000-000000000000}")]
+        [InlineData("")]
+        public void ResolveInstallFolder_NothingKnown_ReturnsEmpty(string uninstallString)
+        {
+            var program = new InstalledProgram { Name = "P", UninstallString = uninstallString };
+
+            Assert.Equal("", _service.ResolveInstallFolder(program));
+        }
     }
 }

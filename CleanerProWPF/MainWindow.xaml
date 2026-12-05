@@ -457,6 +457,30 @@
                                                                    Foreground="{DynamicResource AccentAmber}"
                                                                    Visibility="{Binding NoUninstallerMark}"/>
                                                     </StackPanel>
+                                                    <!-- Место хранения (v1.6 тикет 03): открыть папку в Проводнике; неизвестно — кнопка отключена -->
+                                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                        <Path Data="M4 4h6l2 2h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"
+                                                              Fill="{DynamicResource TextSecondary}" Width="13" Height="13" Stretch="Uniform"
+                                                              VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                                        <Button Content="Открыть папку" Click="OpenFolder_Click"
+                                                                IsEnabled="{Binding HasInstallFolder}" ToolTip="{Binding FolderTooltip}"
+                                                                Background="Transparent" BorderThickness="0" Padding="2,0"
+                                                                Foreground="{DynamicResource TextLink}" FontSize="12" Cursor="Hand"/>
+                                                        <TextBlock Text="{Binding InstallFolder}" FontSize="11" MaxWidth="420"
+                                                                   Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                                   TextTrimming="CharacterEllipsis">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="ToolTip" Value="{Binding InstallFolder}"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding HasInstallFolder}" Value="False">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </StackPanel>
                                                 </StackPanel>
                                                 <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"
                                                             Margin="0,0,12,0" MinWidth="110">

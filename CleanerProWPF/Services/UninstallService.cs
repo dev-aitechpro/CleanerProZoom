@@ -348,6 +348,43 @@ namespace CleanerProWPF.Services
             return "";
         }
 
+        /// <summary>
+        /// Место хранения программы: InstallLocation из реестра (существующая папка)
+        /// → папка деинсталлятора → пусто (место установки неизвестно).
+        /// </summary>
+        public string ResolveInstallFolder(InstalledProgram program)
+        {
+            if (program == null)
+                return "";
+
+            var location = (program.InstallLocation ?? "").Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (location.Length > 0 && DirectoryExists(location))
+                return location;
+
+            var (uninstaller, _) = SplitUninstallCommand(program.UninstallString ?? "");
+            if (uninstaller != null && Path.IsPathRooted(uninstaller))
+            {
+                try
+                {
+                    var folder = Path.GetDirectoryName(uninstaller);
+                    if (folder.Length > 0 && DirectoryExists(folder))
+                        return folder;
+                }
+                catch
+                {
+                    // некорректный путь деинсталлятора — место неизвестно
+                }
+            }
+
+            return "";
+        }
+
+        private static bool DirectoryExists(string path)
+        {
+            try { return Directory.Exists(path); }
+            catch { return false; }
+        }
+
         /// <summary>Нормализация имени для сопоставления: обрезка, нижний регистр.</summary>
         internal static string NormalizeName(string name)
         {

@@ -1169,6 +1169,26 @@ namespace CleanerProWPF
                 set { Set(ref _icon, value); }
             }
 
+            private string _installFolder;
+            /// <summary>
+            /// Место хранения программы (v1.6 тикет 03): null — ещё не разрешено (в фоне),
+            /// пустая строка — место установки неизвестно.
+            /// </summary>
+            public string InstallFolder
+            {
+                get { return _installFolder; }
+                set
+                {
+                    if (Set(ref _installFolder, value))
+                    {
+                        RaisePropertyChanged(nameof(HasInstallFolder));
+                        RaisePropertyChanged(nameof(FolderTooltip));
+                    }
+                }
+            }
+            public bool HasInstallFolder => !string.IsNullOrEmpty(InstallFolder);
+            public string FolderTooltip => HasInstallFolder ? InstallFolder : "Место установки неизвестно";
+
             private string _statusText = "";
             public string StatusText
             {
@@ -1285,6 +1305,7 @@ namespace CleanerProWPF
         // Источник значка по ключу записи программы: разрешение ходит на диск, поэтому
         // делается один раз на программу, а не на каждую строку при каждом поиске
         private readonly Dictionary<string, string> _iconPathCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _installFolderCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly object _iconPathLock = new object();
 
         private void StartIconLoading(List<ProgramRow> rows)
@@ -1308,14 +1329,53 @@ namespace CleanerProWPF
                     if (cached != null)
                     {
                         ShowIcon(row, cached, cts);
-                        continue;
+                    }
+                    else
+                    {
+                        var icon = ProgramIconExtractor.Extract(row.IconPath);
+                        if (icon != null)
+                            ShowIcon(row, icon, cts);
                     }
 
-                    var icon = ProgramIconExtractor.Extract(row.IconPath);
-                    if (icon != null)
-                        ShowIcon(row, icon, cts);
+                    // Место хранения разрешается там же, в фоне: обращение к диску
+                    var folder = row.InstallFolder ?? ResolveInstallFolderCached(row.Program);
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (!cts.IsCancellationRequested && row.InstallFolder == null)
+                            row.InstallFolder = folder;
+                    }), System.Windows.Threading.DispatcherPriority.Background);
                 }
             });
+        }
+
+        private string ResolveInstallFolderCached(InstalledProgram program)
+        {
+            var key = program?.RegistryKeyPath ?? "";
+            lock (_iconPathLock)
+            {
+                if (_installFolderCache.TryGetValue(key, out var known))
+                    return known;
+            }
+            var resolved = program == null ? "" : _uninstallService.ResolveInstallFolder(program);
+            lock (_iconPathLock)
+            {
+                _installFolderCache[key] = resolved;
+            }
+            return resolved;
+        }
+
+        private void OpenFolder_Click(object sender, RoutedEventArgs e)
+        {
+            if (((System.Windows.FrameworkElement)sender).DataContext is not ProgramRow row || string.IsNullOrEmpty(row.InstallFolder))
+                return;
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(row.InstallFolder) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Не удалось открыть папку:\n{ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         private string ResolveIconPathCached(InstalledProgram program)
