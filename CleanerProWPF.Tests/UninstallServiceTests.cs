@@ -27,6 +27,12 @@ namespace CleanerProWPF.Tests
                     uninstall.DeleteSubKeyTree(name);
             }
             catch { }
+            try
+            {
+                // ключ теста «находит ключ реестра HKCU» — не оставлять в реальном реестре
+                Registry.CurrentUser.DeleteSubKeyTree(@"SOFTWARE\cn-leftover-test-key", false);
+            }
+            catch { }
         }
 
         private RegistryKey CreateTestEntry(string suffix, string displayName, string uninstallString = "cmd /c echo test", string publisher = "CN Test", int sizeKb = 1024)
@@ -155,9 +161,10 @@ namespace CleanerProWPF.Tests
         }
 
         [Fact]
-        public void FindLeftovers_StrictMatching_DoesNotFindPartialName()
+        public void FindLeftovers_PrefixOnlyName_NotFound()
         {
-            // «Mozilla Firefox» не должна находить папку «Mozilla»: приставка без слова — не совпадение
+            // «Mozilla Firefox» не должна находить папку «Mozilla»: приставка без слова —
+            // не совпадение ни на одном уровне (ADR-0006)
             var root = NewTempRoot();
             var dir = Path.Combine(root, "cn-leftover-partial");
             Directory.CreateDirectory(dir);

@@ -1491,13 +1491,51 @@ namespace CleanerProWPF
             await ShowLeftovers(program);
         }
 
-        // ---------- Остатки (v1.5 тикет 03) ----------
+        // ---------- Остатки (v1.5 тикет 03; уровни уверенности — v1.6 тикет 04) ----------
 
-        /// <summary>Строка списка файлов-остатков.</summary>
-        public class LeftoverFileRow
+        /// <summary>
+        /// Строка списка файлов-остатков: галочка выбора (INPC) и уровень уверенности.
+        /// «Точно» отмечается при показе, «Похоже» — нет (ADR-0006).
+        /// </summary>
+        public class LeftoverFileRow : ObservableObject
         {
             public string Path { get; init; }
             public string SizeText { get; init; }
+            public bool IsSimilar { get; init; }
+            public Visibility SimilarMark => IsSimilar ? Visibility.Visible : Visibility.Collapsed;
+
+            private bool _isSelected;
+            public bool IsSelected
+            {
+                get { return _isSelected; }
+                set
+                {
+                    if (Set(ref _isSelected, value))
+                        SelectionChanged?.Invoke(this);
+                }
+            }
+
+            public event Action<LeftoverFileRow> SelectionChanged;
+        }
+
+        /// <summary>Все строки файлов-остатков, показанные в панели (оба уровня).</summary>
+        private List<LeftoverFileRow> CurrentLeftoverRows()
+        {
+            var rows = new List<LeftoverFileRow>();
+            if (LeftoverFiles.ItemsSource is List<LeftoverFileRow> exact)
+                rows.AddRange(exact);
+            if (LeftoverSimilarFiles.ItemsSource is List<LeftoverFileRow> similar)
+                rows.AddRange(similar);
+            return rows;
+        }
+
+        /// <summary>Кнопки удаления файлов — только когда отмечен хотя бы один остаток; в подписи — количество.</summary>
+        private void UpdateLeftoverFileButtons()
+        {
+            var selected = CurrentLeftoverRows().Count(r => r.IsSelected);
+            LeftoverFileButtons.Visibility = selected > 0 ? Visibility.Visible : Visibility.Collapsed;
+            LeftoverRecycleBtn.Content = selected > 1 ? $"Удалить в корзину ({selected})" : "Удалить в корзину";
+            LeftoverPermanentBtn.Content = selected > 1 ? $"Удалить насовсем ({selected})" : "Удалить насовсем";
         }
 
         /// <summary>Строка списка ключей-остатков.</summary>
@@ -1514,23 +1552,37 @@ namespace CleanerProWPF
             _leftoverProgram = program;
             _leftoverReport = report;
 
-            LeftoverTitle.Text = $"Остатки: {program.Name}";
-            LeftoverFiles.ItemsSource = report.Files.Select(f => new LeftoverFileRow
+            var rows = report.Files.Select(f => new LeftoverFileRow
             {
                 Path = f.Path,
-                SizeText = CleaningService.FormatSize(f.SizeBytes)
+                SizeText = CleaningService.FormatSize(f.SizeBytes),
+                IsSimilar = f.Confidence == UninstallService.LeftoverConfidence.Similar,
+                IsSelected = f.Confidence == UninstallService.LeftoverConfidence.Exact
             }).ToList();
+            foreach (var row in rows)
+                row.SelectionChanged += _ => UpdateLeftoverFileButtons();
+
+            var exactRows = rows.Where(r => !r.IsSimilar).ToList();
+            var similarRows = rows.Where(r => r.IsSimilar).ToList();
+
+            LeftoverTitle.Text = $"Остатки: {program.Name}";
+            LeftoverFiles.ItemsSource = exactRows;
+            LeftoverSimilarFiles.ItemsSource = similarRows;
             LeftoverKeys.ItemsSource = report.RegistryKeys.Select(k => new LeftoverKeyRow { Path = k.Path }).ToList();
-            LeftoverEmpty.Visibility = report.Files.Count == 0 && report.RegistryKeys.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            LeftoverFilesHeader.Visibility = report.Files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            LeftoverKeysHeader.Visibility = report.RegistryKeys.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            // Кнопки удаления — только когда есть что удалять; пустой результат перечисляет,
-            // где искали (v1.6 тикет 01)
-            LeftoverFileButtons.Visibility = report.Files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            var nothingFound = rows.Count == 0 && report.RegistryKeys.Count == 0;
+            LeftoverEmpty.Visibility = nothingFound ? Visibility.Visible : Visibility.Collapsed;
+            // Пустой результат перечисляет, где искали (v1.6 тикет 01)
             LeftoverSearched.Text = "Проверено: " + string.Join("; ", report.SearchedLocations);
-            LeftoverSearched.Visibility = report.Files.Count == 0 && report.RegistryKeys.Count == 0
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            LeftoverSearched.Visibility = nothingFound ? Visibility.Visible : Visibility.Collapsed;
+
+            LeftoverFilesHeader.Text = $"Файлы — точно ({exactRows.Count}):";
+            LeftoverFilesHeader.Visibility = exactRows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            LeftoverSimilarHeader.Text = $"Похожие ({similarRows.Count}) — не отмечены. Отметьте только то, что действительно принадлежит программе:";
+            LeftoverSimilarHeader.Visibility = similarRows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            LeftoverKeysHeader.Visibility = report.RegistryKeys.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            UpdateLeftoverFileButtons();
             LeftoverPanel.Visibility = Visibility.Visible;
             return report;
         }
@@ -1552,26 +1604,37 @@ namespace CleanerProWPF
 
         private async System.Threading.Tasks.Task DeleteLeftovers(bool permanent)
         {
-            if (_leftoverProgram == null || _leftoverReport == null || _leftoverReport.Files.Count == 0)
+            if (_leftoverProgram == null)
+                return;
+            // Удаляются только отмеченные строки: «Точно» — по умолчанию, «Похоже» — после ручной галочки
+            var files = CurrentLeftoverRows()
+                .Where(r => r.IsSelected)
+                .Select(r => r.Path)
+                .ToList();
+            if (files.Count == 0)
                 return;
 
             var confirm = MessageBox.Show(
                 permanent
-                    ? $"Удалить остатки «{_leftoverProgram.Name}» НАСОВСЕМ?\nФайлы будут стёрты без возможности восстановления."
-                    : $"Удалить остатки «{_leftoverProgram.Name}» в корзину?\nИх можно будет восстановить.",
+                    ? $"Удалить отмеченные остатки «{_leftoverProgram.Name}» ({files.Count}) НАСОВСЕМ?\nФайлы будут стёрты без возможности восстановления."
+                    : $"Удалить отмеченные остатки «{_leftoverProgram.Name}» ({files.Count}) в корзину?\nИх можно будет восстановить.",
                 "Удаление остатков", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
             if (confirm != MessageBoxResult.Yes)
                 return;
 
-            var files = _leftoverReport.Files.Select(f => f.Path).ToList();
             await System.Threading.Tasks.Task.Run(() =>
             {
                 foreach (var path in files)
                     _uninstallService.DeleteLeftoverFiles(path, permanent);
             });
 
-            // Честный итог: перескан показывает, что осталось (занятые файлы — частично)
+            // Честный итог: перескан показывает, какие из отмеченных остались (занятые файлы);
+            // неотмеченные «похожие» в счёт неудачи не попадают
             var after = await ShowLeftovers(_leftoverProgram);
+            var stillThere = after.Files
+                .Select(f => f.Path)
+                .Intersect(files, StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
             _historyStore.Append(new CleanupHistoryEntry
             {
@@ -1579,16 +1642,20 @@ namespace CleanerProWPF
                 Type = "uninstall",
                 ProgramName = _leftoverProgram.Name + " — остатки",
                 Tasks = files.Count,
-                Processed = files.Count - after.Files.Count,
+                Processed = files.Count - stillThere.Count,
                 Cancelled = false,
                 FreedBytes = null
             });
 
-            MessageBox.Show(after.Files.Count == 0
-                    ? "✅ Остатки удалены."
-                    : $"⚠️ Остатки удалены частично — {after.Files.Count} записей осталось (файлы заняты).",
-                "Удаление остатков", MessageBoxButton.OK,
-                after.Files.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            var unmarked = after.Files.Count - stillThere.Count;
+            var summary = stillThere.Count == 0
+                ? "✅ Отмеченные остатки удалены."
+                : $"⚠️ Удалено частично — {stillThere.Count} из {files.Count} осталось на месте (файлы заняты):\n{string.Join("\n", stillThere)}";
+            if (unmarked > 0)
+                summary += $"\n\nВ списке остались неотмеченные записи: {unmarked}.";
+
+            MessageBox.Show(summary, "Удаление остатков", MessageBoxButton.OK,
+                stillThere.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
 
         // ---------- Удаление ключей реестра-остатков (v1.5 тикет 05) ----------

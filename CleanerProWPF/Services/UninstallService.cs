@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace CleanerProWPF.Services
 {
@@ -55,14 +56,20 @@ namespace CleanerProWPF.Services
                 .ToList();
         }
 
-        /// <summary>Системные корни скана Остатков (папки данных всех пользователей).</summary>
+        /// <summary>
+        /// Системные корни скана Остатков: папки данных пользователя и системы,
+        /// Документы (сейвы игр) и Temp.
+        /// </summary>
         public static IReadOnlyList<string> DefaultScanRoots()
         {
+            var temp = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             return new[]
             {
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                temp
             };
         }
 
@@ -165,13 +172,24 @@ namespace CleanerProWPF.Services
             }
         }
 
-        // ---------- Остатки (v1.5 тикет 03) ----------
+        // ---------- Остатки (v1.5 тикет 03; уровни уверенности — v1.6 тикет 04, ADR-0006) ----------
 
-        /// <summary>Одна файловая запись остатков (папка) и её размер.</summary>
+        /// <summary>
+        /// Уверенность остатка: «Точно» — имя совпадает с именем программы целиком (выбран
+        /// по умолчанию); «Похоже» — частичное совпадение (только ручной выбор пользователя).
+        /// </summary>
+        public enum LeftoverConfidence
+        {
+            Exact,
+            Similar
+        }
+
+        /// <summary>Одна файловая запись остатков (папка), её размер и Уверенность остатка.</summary>
         public class LeftoverFile
         {
             public string Path { get; init; }
             public long SizeBytes { get; init; }
+            public LeftoverConfidence Confidence { get; init; } = LeftoverConfidence.Exact;
         }
 
         /// <summary>Одна запись реестра-остатка.</summary>
@@ -190,9 +208,10 @@ namespace CleanerProWPF.Services
         }
 
         /// <summary>
-        /// Скан остатков по строгому сопоставлению (ADR-0005): точное нормализованное
-        /// совпадение имени с DisplayName; имена других установленных программ исключаются.
-        /// В отчёте — перечень проверенных мест, чтобы «не найдено» было проверенным фактом.
+        /// Скан остатков (ADR-0006): уровень «Точно» — точное нормализованное совпадение
+        /// имени с DisplayName; уровень «Похоже» — базовое имя (без версии и разрядности)
+        /// и вложенная папка издателя. Имена других установленных программ исключаются
+        /// на обоих уровнях. В отчёте — перечень проверенных мест.
         /// </summary>
         public LeftoverReport FindLeftovers(InstalledProgram program)
         {
@@ -201,6 +220,8 @@ namespace CleanerProWPF.Services
                 return report;
 
             var normalized = NormalizeName(program.Name);
+            // Базовое имя — DisplayName без версии и разрядности; уровень «Похоже»
+            var normalizedBase = NormalizeName(BaseName(program.Name));
             // Исключение «чужих» имён: НО программа может быть зарегистрирована дважды
             // (HKLM+Wow6432Node, HKLM+HKCU) — её собственное имя не должно попадать
             // в исключения, иначе остатки самой программы душатся ложным «чисто»
@@ -210,29 +231,31 @@ namespace CleanerProWPF.Services
                 .Where(n => n.Length > 0 && n != normalized)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            var candidates = new List<string>();
+            var candidates = new List<(string Path, LeftoverConfidence Confidence)>();
 
             foreach (var root in ScanRoots)
             {
                 report.SearchedLocations.Add(root);
-                var candidate = Path.Combine(root, program.Name);
-                if (Directory.Exists(candidate))
-                    candidates.Add(candidate);
+                CollectTopLevelMatches(candidates, root, normalized, normalizedBase, nestedUnderPublisher: false);
+
+                // Вложенная папка издателя — всегда уровень «Похоже»
+                if (!string.IsNullOrWhiteSpace(program.Publisher))
+                    CollectTopLevelMatches(candidates, Path.Combine(root, program.Publisher), normalized, normalizedBase, nestedUnderPublisher: true);
             }
 
             if (!string.IsNullOrWhiteSpace(program.InstallLocation) && Directory.Exists(program.InstallLocation))
-                candidates.Add(program.InstallLocation.TrimEnd(Path.DirectorySeparatorChar));
+                candidates.Add((program.InstallLocation.TrimEnd(Path.DirectorySeparatorChar), LeftoverConfidence.Exact));
 
-            foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (var candidate in candidates.DistinctBy(c => c.Path, StringComparer.OrdinalIgnoreCase))
             {
                 // Исключение других программ: имя совпадает с DisplayName установленной программы
-                if (otherProgramNames.Contains(NormalizeName(Path.GetFileName(candidate))))
+                if (otherProgramNames.Contains(NormalizeName(Path.GetFileName(candidate.Path))))
                     continue;
 
                 var size = 0L;
                 try
                 {
-                    size = new DirectoryInfo(candidate)
+                    size = new DirectoryInfo(candidate.Path)
                         .EnumerateFiles("*", SearchOption.AllDirectories)
                         .Sum(f => { try { return f.Length; } catch { return 0L; } });
                 }
@@ -240,7 +263,7 @@ namespace CleanerProWPF.Services
                 {
                     // нечитаемая часть — размер best-effort
                 }
-                report.Files.Add(new LeftoverFile { Path = candidate, SizeBytes = size });
+                report.Files.Add(new LeftoverFile { Path = candidate.Path, SizeBytes = size, Confidence = candidate.Confidence });
             }
 
             // Ключи реестра: HKCU и HKLM Software\<Имя> — точное совпадение
@@ -383,6 +406,67 @@ namespace CleanerProWPF.Services
         {
             try { return Directory.Exists(path); }
             catch { return false; }
+        }
+
+        /// <summary>
+        /// Папки непосредственно в каталоге, чьё имя равно имени программы или её
+        /// базенному имени. В корне скана полное имя даёт «Точно», базовое — «Похоже»;
+        /// внутри папки издателя любое совпадение — «Похоже». Нечитаемый каталог пропускается.
+        /// </summary>
+        private static void CollectTopLevelMatches(List<(string Path, LeftoverConfidence Confidence)> candidates,
+            string root, string normalized, string normalizedBase, bool nestedUnderPublisher)
+        {
+            IEnumerable<string> directories;
+            try
+            {
+                directories = Directory.EnumerateDirectories(root).ToList();
+            }
+            catch
+            {
+                return; // нет доступа — корень проверен настолько, насколько возможно
+            }
+
+            foreach (var directory in directories)
+            {
+                string leaf;
+                try
+                {
+                    leaf = Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar));
+                }
+                catch
+                {
+                    continue;
+                }
+
+                var normalizedLeaf = NormalizeName(leaf);
+                if (normalizedLeaf == normalized)
+                    candidates.Add((directory, nestedUnderPublisher ? LeftoverConfidence.Similar : LeftoverConfidence.Exact));
+                else if (normalizedBase.Length > 0 && normalizedLeaf == normalizedBase)
+                    candidates.Add((directory, LeftoverConfidence.Similar));
+            }
+        }
+
+        /// <summary>
+        /// Базовое имя программы: DisplayName без скобок, версии (92.0.1, 24.09, 2024, v2)
+        /// и разрядности (x64, 64-bit). Одиночное число версией не считается: «Portal 2»
+        /// и «Portal» — разные игры. Имя папки этой обработке не подвергается.
+        /// </summary>
+        internal static string BaseName(string name)
+        {
+            var current = (name ?? "").Trim();
+            string previous;
+            do
+            {
+                previous = current;
+                current = Regex.Replace(current, @"\s*\([^)]*\)", "");
+                current = Regex.Replace(current, @"\s+\d+(\.\d+)+\b.*$", "");
+                current = Regex.Replace(current, @"\s+v\d+(\.\d+)*\b.*$", "", RegexOptions.IgnoreCase);
+                current = Regex.Replace(current, @"\s+(19|20)\d{2}\b.*$", "");
+                current = Regex.Replace(current, @"\s+(x64|x86|64-bit|32-bit|win64|win32|amd64|arm64)\s*$", "", RegexOptions.IgnoreCase);
+                current = current.Trim().TrimEnd('-', '_').Trim();
+            } while (current != previous);
+
+            return current;
         }
 
         /// <summary>Нормализация имени для сопоставления: обрезка, нижний регистр.</summary>
