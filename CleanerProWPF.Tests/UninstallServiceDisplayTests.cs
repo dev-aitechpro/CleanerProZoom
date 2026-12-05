@@ -33,6 +33,7 @@ namespace CleanerProWPF.Tests
         [InlineData("app.exe", @"{0}\app.exe,0")]
         [InlineData("app.exe", @"{0}\app.exe,-1")]
         [InlineData("My App\\app.exe", "\"{0}\\My App\\app.exe\",0")]
+        [InlineData("My App\\app.exe", @"{0}\My App\app.exe,0")] // без кавычек, с пробелом в пути
         [InlineData("app.ico", @"{0}\app.ico")]
         public void ResolveIconSource_DisplayIconWithoutFolder_ReturnsIconFile(string relativeFile, string displayIconTemplate)
         {
@@ -106,6 +107,26 @@ namespace CleanerProWPF.Tests
                     Name = "P",
                     DisplayIcon = "app.exe,0",
                     UninstallString = "\"" + Path.Combine(dir, "unins.exe") + "\" /S"
+                };
+
+                Assert.Equal(exe, _service.ResolveIconSource(program));
+            }
+            finally { Delete(dir); }
+        }
+
+        [Fact]
+        public void ResolveIconSource_NoDisplayIconAndNoInstallLocation_UsesExeFromUninstallerFolder()
+        {
+            // место установки известно только по папке деинсталлятора — значок берётся оттуда же
+            var dir = TempDir();
+            try
+            {
+                var exe = Path.Combine(dir, "app.exe");
+                File.WriteAllBytes(exe, new byte[1]);
+                var program = new InstalledProgram
+                {
+                    Name = "P",
+                    UninstallString = "\"" + Path.Combine(dir, "unins.exe") + "\""
                 };
 
                 Assert.Equal(exe, _service.ResolveIconSource(program));

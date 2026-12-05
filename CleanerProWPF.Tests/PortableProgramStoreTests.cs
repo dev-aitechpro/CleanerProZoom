@@ -89,6 +89,30 @@ namespace CleanerProWPF.Tests
         }
 
         [Fact]
+        public void Add_CorruptedFile_RefusesAndLeavesFileUntouched()
+        {
+            // повреждённый файл прочитан как пустой список; записать поверх него — потерять все записи
+            File.WriteAllText(StorePath, "{ this is not json");
+            var before = File.ReadAllText(StorePath);
+
+            var added = new PortableProgramStore(StorePath).Add(new PortableProgram { Name = "A", FolderPath = @"D:\A" });
+
+            Assert.False(added);
+            Assert.Equal(before, File.ReadAllText(StorePath));
+        }
+
+        [Fact]
+        public void Forget_CorruptedFile_RefusesAndLeavesFileUntouched()
+        {
+            File.WriteAllText(StorePath, "{ this is not json");
+
+            var removed = new PortableProgramStore(StorePath).Forget(@"D:\A");
+
+            Assert.False(removed);
+            Assert.Equal("{ this is not json", File.ReadAllText(StorePath));
+        }
+
+        [Fact]
         public void Add_KeepsExistingEntriesInAnyOrder()
         {
             var store = new PortableProgramStore(StorePath);

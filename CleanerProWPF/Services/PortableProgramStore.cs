@@ -47,56 +47,65 @@ namespace CleanerProWPF.Services
                 "portable-programs.json");
         }
 
-        /// <summary>Записи из файла; отсутствующий или повреждённый файл — пустой список.</summary>
+        /// <summary>Записи из файла; отсутствующий или повреждённый файл — пустой список (не бросает).</summary>
         public List<PortableProgram> Load()
         {
-            try
-            {
-                if (!File.Exists(_filePath))
-                    return new List<PortableProgram>();
-                var list = JsonSerializer.Deserialize<List<PortableProgram>>(File.ReadAllText(_filePath));
-                return list ?? new List<PortableProgram>();
-            }
-            catch
-            {
-                return new List<PortableProgram>();
-            }
+            return TryRead(out var list) ? list : new List<PortableProgram>();
         }
 
-        /// <summary>Добавить (или обновить запись той же папки). false — файл записать не удалось.</summary>
+        /// <summary>
+        /// Добавить (или обновить запись той же папки). false — файл повреждён
+        /// (тогда он не перезаписывается, чтобы не потерять записи) или записать его не удалось.
+        /// </summary>
         public bool Add(PortableProgram program)
         {
             if (program == null || string.IsNullOrWhiteSpace(program.FolderPath))
                 return false;
+            if (!TryRead(out var all))
+                return false;
 
-            var all = Load();
-            all.RemoveAll(p => SameFolder(p.FolderPath, program.FolderPath));
+            all.RemoveAll(p => FolderPath.Same(p.FolderPath, program.FolderPath));
             all.Add(program);
             return Save(all);
         }
 
-        /// <summary>Убрать запись о папке. false — записи не было или файл записать не удалось.</summary>
+        /// <summary>
+        /// Убрать запись о папке. false — записи не было, файл повреждён
+        /// (и не перезаписывается) или записать его не удалось.
+        /// </summary>
         public bool Forget(string folderPath)
         {
-            var all = Load();
-            if (all.RemoveAll(p => SameFolder(p.FolderPath, folderPath)) == 0)
+            if (!TryRead(out var all))
+                return false;
+            if (all.RemoveAll(p => FolderPath.Same(p.FolderPath, folderPath)) == 0)
                 return false;
             return Save(all);
+        }
+
+        /// <summary>
+        /// Чтение файла. false — файл существует, но не читается или повреждён: список
+        /// в этом случае неизвестен, и писать поверх него нельзя — потерялись бы все записи.
+        /// </summary>
+        private bool TryRead(out List<PortableProgram> list)
+        {
+            list = new List<PortableProgram>();
+            try
+            {
+                if (!File.Exists(_filePath))
+                    return true;
+                list = JsonSerializer.Deserialize<List<PortableProgram>>(File.ReadAllText(_filePath)) ?? list;
+                return true;
+            }
+            catch
+            {
+                list = new List<PortableProgram>();
+                return false;
+            }
         }
 
         private bool Save(List<PortableProgram> all)
         {
             return AtomicFile.WriteAllText(_filePath, JsonSerializer.Serialize(all, JsonOptions));
-        }
-
-        private static bool SameFolder(string a, string b)
-        {
-            if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b))
-                return false;
-            return string.Equals(
-                a.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                b.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                StringComparison.OrdinalIgnoreCase);
         }
     }
 }

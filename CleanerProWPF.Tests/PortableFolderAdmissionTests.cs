@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using CleanerProWPF.Services;
+using Microsoft.Win32;
 using Xunit;
 
 namespace CleanerProWPF.Tests
@@ -90,6 +91,20 @@ namespace CleanerProWPF.Tests
                 return; // профиль лежит прямо в корне диска — отдельный запрет уже проверен
 
             var admission = _service.CheckPortableFolder(ancestor);
+
+            Assert.False(admission.Allowed);
+        }
+
+        [Fact]
+        public void CheckPortableFolder_DownloadsFolderFromShellSettings_Refused()
+        {
+            // «Загрузки» локализована и может быть перенесена: берём настоящий путь из системы
+            using var shellFolders = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders");
+            var value = shellFolders?.GetValue("Downloads", null) as string;
+            if (string.IsNullOrEmpty(value))
+                return; // в профиле нет такой записи — проверять нечего
+
+            var admission = _service.CheckPortableFolder(Environment.ExpandEnvironmentVariables(value));
 
             Assert.False(admission.Allowed);
         }

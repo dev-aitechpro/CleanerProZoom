@@ -36,7 +36,7 @@ namespace CleanerProWPF
             PathText.Text = folderPath;
             PathText.ToolTip = folderPath;
             SummaryText.Text =
-                $"Будет удалено: {EntriesPhrase(preview.TotalEntries)}, {CleaningService.FormatSize(preview.TotalBytes)}.\n" +
+                $"Будет удалено: {preview.TotalEntries} {MainWindow.Plural(preview.TotalEntries, "запись", "записи", "записей")}, {CleaningService.FormatSize(preview.TotalBytes)}.\n" +
                 "Ссылки внутри папки (junction, символьные ссылки) удаляются как ссылки — их содержимое не тронуто.";
 
             // Виртуализованный список: папка игры может содержать десятки тысяч файлов
@@ -47,16 +47,6 @@ namespace CleanerProWPF
                     Path = e.Path
                 })
                 .ToList();
-        }
-
-        private static string EntriesPhrase(int count)
-        {
-            var mod10 = count % 10;
-            var mod100 = count % 100;
-            var form = (mod10 == 1 && mod100 != 11) ? "запись"
-                : (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) ? "записи"
-                : "записей";
-            return count + " " + form;
         }
 
         private void Recycle_Click(object sender, RoutedEventArgs e)

@@ -464,7 +464,7 @@
                                                     <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="Medium"
                                                                Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
                                                     <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                                        <TextBlock Text="{Binding Publisher}" FontSize="12"
+                                                        <TextBlock Text="{Binding Subtitle}" FontSize="12"
                                                                    Foreground="{DynamicResource TextSecondary}"/>
                                                         <TextBlock Text="  ·  деинсталлятор отсутствует" FontSize="12"
                                                                    Foreground="{DynamicResource AccentAmber}"
@@ -483,6 +483,7 @@
                                                               VerticalAlignment="Center" Margin="0,0,4,0"/>
                                                         <Button Content="Открыть папку" Click="OpenFolder_Click"
                                                                 IsEnabled="{Binding HasInstallFolder}" ToolTip="{Binding FolderTooltip}"
+                                                                ToolTipService.ShowOnDisabled="True"
                                                                 Background="Transparent" BorderThickness="0" Padding="2,0"
                                                                 Foreground="{DynamicResource TextLink}" FontSize="12" Cursor="Hand"/>
                                                         <TextBlock Text="{Binding InstallFolder}" FontSize="11" MaxWidth="420"

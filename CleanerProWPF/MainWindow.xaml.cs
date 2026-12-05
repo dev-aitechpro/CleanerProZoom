@@ -941,7 +941,7 @@ namespace CleanerProWPF
         }
 
         /// <summary>Согласование числительного с существительным: 1 ссылка, 2 ссылки, 5 ссылок.</summary>
-        private static string Plural(int n, string one, string few, string many)
+        internal static string Plural(int n, string one, string few, string many)
         {
             var mod100 = n % 100;
             if (mod100 >= 11 && mod100 <= 14)
@@ -1148,7 +1148,6 @@ namespace CleanerProWPF
 
         // ---------- Секция «Программы» (v1.5 тикет 01) ----------
 
-        /// <summary>Строка списка программ: DTO сервиса + статус деинсталляции с INPC (v1.5 тикет 02).</summary>
         /// <summary>
         /// Строка списка программ: Установленная программа или Зарегистрированная переносимая
         /// (v1.6 тикет 05) + статус действия с INPC (v1.5 тикет 02).
@@ -1162,12 +1161,14 @@ namespace CleanerProWPF
             public bool IsPortable => Portable != null;
 
             public string Name => IsPortable ? Portable.Name : Program.Name;
-            public string Publisher
+
+            /// <summary>Вторая строка: издатель у установленной, «без установщика» у переносимой.</summary>
+            public string Subtitle
             {
                 get
                 {
                     if (IsPortable)
-                        return Portable.FolderPath;
+                        return "без установщика";
                     return string.IsNullOrEmpty(Program.Publisher) ? "—" : Program.Publisher;
                 }
             }
@@ -1313,13 +1314,30 @@ namespace CleanerProWPF
             CleaningSection.Visibility = section == "cleaning" ? Visibility.Visible : Visibility.Collapsed;
             ProgramsSection.Visibility = section == "programs" ? Visibility.Visible : Visibility.Collapsed;
 
-            NavCleaning.Background = section == "cleaning" ? ThemeBrush("BgAccentPanel") : Brushes.Transparent;
-            NavCleaning.BorderBrush = section == "cleaning" ? ThemeBrush("AccentBlue") : Brushes.Transparent;
-            NavPrograms.Background = section == "programs" ? ThemeBrush("BgAccentPanel") : Brushes.Transparent;
-            NavPrograms.BorderBrush = section == "programs" ? ThemeBrush("AccentBlue") : Brushes.Transparent;
+            SetNavSelection(NavCleaning, section == "cleaning");
+            SetNavSelection(NavPrograms, section == "programs");
 
             if (section == "programs")
                 RefreshProgramsList();
+        }
+
+        /// <summary>
+        /// Выделение пункта навигации. Выбранный пункт связывается с ресурсом темы, а не
+        /// с конкретной кистью: кисть прежней темы оставалась на пункте после переключения
+        /// темы — тёмный фон под уже тёмным текстом.
+        /// </summary>
+        private static void SetNavSelection(System.Windows.Controls.Border nav, bool selected)
+        {
+            if (selected)
+            {
+                nav.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "BgAccentPanel");
+                nav.SetResourceReference(System.Windows.Controls.Border.BorderBrushProperty, "AccentBlue");
+            }
+            else
+            {
+                nav.Background = Brushes.Transparent;
+                nav.BorderBrush = Brushes.Transparent;
+            }
         }
 
         private void ProgramsRefresh_Click(object sender, RoutedEventArgs e)
@@ -1347,6 +1365,14 @@ namespace CleanerProWPF
                 MessageBox.Show($"Не удалось прочитать список программ:\n{ex.Message}", "Ошибка",
                               MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
+            }
+
+            // «Обновить» читает диск заново: исчезнувшая после прошлого списка папка
+            // не должна оставаться «открытой» по устаревшему кэшу
+            lock (_iconPathLock)
+            {
+                _iconPathCache.Clear();
+                _installFolderCache.Clear();
             }
             ApplyProgramsFilter();
         }
@@ -1404,51 +1430,67 @@ namespace CleanerProWPF
                 _ = RegisterPortableAsync(dialog.FileName, exePath: dialog.FileName);
         }
 
+        // Файл записей переносимых программ не читается или недоступен для записи
+        private const string StoreWriteFailed = "Не удалось изменить список переносимых программ: файл записей повреждён или недоступен.";
+
         /// <summary>
         /// Регистрация переносимой программы: допуск папки (с объяснением отказа) → имя → запись.
         /// Проверка допуска идёт в фоне: собирает папки всех известных программ с диска.
+        /// Повторное добавление уже зарегистрированной папки — способ переименовать запись.
         /// </summary>
         private async System.Threading.Tasks.Task RegisterPortableAsync(string path, string exePath)
         {
-            var installed = _allPrograms;
-            var portables = _portablePrograms;
-            var admission = await System.Threading.Tasks.Task.Run(() =>
+            try
             {
-                var known = installed
-                    .Select(p => _uninstallService.ResolveInstallFolder(p))
-                    .Where(f => f.Length > 0)
-                    .Concat(portables.Select(p => p.FolderPath));
-                return _uninstallService.CheckPortableFolder(path, known);
-            });
+                var installed = _allPrograms;
+                var portables = _portablePrograms;
+                var pickedFolder = exePath.Length > 0 ? System.IO.Path.GetDirectoryName(exePath) : path;
 
-            if (!admission.Allowed)
-            {
-                MessageBox.Show(
-                    "Эта папка не подходит для переносимой программы.\n\n" + admission.Reason,
-                    "Добавление программы", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                var checkedFolder = await System.Threading.Tasks.Task.Run(() =>
+                {
+                    // Своя запись — не «другая программа»: иначе папку нельзя добавить повторно
+                    var existing = portables.FirstOrDefault(p => FolderPath.Same(p.FolderPath, pickedFolder));
+                    var known = installed
+                        .Select(p => _uninstallService.ResolveInstallFolder(p))
+                        .Where(f => f.Length > 0)
+                        .Concat(portables.Where(p => p != existing).Select(p => p.FolderPath));
+                    return (Admission: _uninstallService.CheckPortableFolder(path, known), Existing: existing);
+                });
+
+                if (!checkedFolder.Admission.Allowed)
+                {
+                    MessageBox.Show(
+                        "Эта папка не подходит для переносимой программы.\n\n" + checkedFolder.Admission.Reason,
+                        "Добавление программы", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                // Имя берётся из папки (для уже зарегистрированной — её текущее имя)
+                var suggestedName = checkedFolder.Existing != null
+                    ? checkedFolder.Existing.Name
+                    : System.IO.Path.GetFileName(checkedFolder.Admission.Folder);
+                var nameDialog = new PortableNameDialog(checkedFolder.Admission.Folder, suggestedName) { Owner = this };
+                if (nameDialog.ShowDialog() != true)
+                    return;
+
+                var saved = _portableStore.Add(new PortableProgram
+                {
+                    Name = nameDialog.ProgramName,
+                    FolderPath = checkedFolder.Admission.Folder,
+                    ExePath = exePath
+                });
+                if (!saved)
+                {
+                    MessageBox.Show(StoreWriteFailed, "Добавление программы", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+                RefreshProgramsList();
             }
-
-            var suggestedName = exePath.Length > 0
-                ? System.IO.Path.GetFileNameWithoutExtension(exePath)
-                : System.IO.Path.GetFileName(admission.Folder);
-            var nameDialog = new PortableNameDialog(admission.Folder, suggestedName) { Owner = this };
-            if (nameDialog.ShowDialog() != true)
-                return;
-
-            var saved = _portableStore.Add(new PortableProgram
+            catch (Exception ex)
             {
-                Name = nameDialog.ProgramName,
-                FolderPath = admission.Folder,
-                ExePath = exePath
-            });
-            if (!saved)
-            {
-                MessageBox.Show("Не удалось сохранить запись о программе — файл настроек недоступен.",
-                    "Добавление программы", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
+                MessageBox.Show($"Не удалось добавить программу:\n{ex.Message}", "Добавление программы",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
             }
-            RefreshProgramsList();
         }
 
         private void PortableForget_Click(object sender, RoutedEventArgs e)
@@ -1462,8 +1504,7 @@ namespace CleanerProWPF
                 return;
 
             if (!_portableStore.Forget(row.Portable.FolderPath))
-                MessageBox.Show("Не удалось сохранить изменение — файл настроек недоступен.",
-                    "Забыть программу", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(StoreWriteFailed, "Забыть программу", MessageBoxButton.OK, MessageBoxImage.Error);
             RefreshProgramsList();
         }
 
@@ -1493,7 +1534,7 @@ namespace CleanerProWPF
             _portableRemoveRunning = true;
             try
             {
-                row.StatusText = "подсчёт содержимого…";
+                row.StatusText = "готовим список того, что будет удалено…";
                 row.StatusColorKey = "TextSecondary";
 
                 DeletionPreview preview;
@@ -1545,12 +1586,16 @@ namespace CleanerProWPF
 
                 if (!result.Removed)
                 {
-                    // Красная линия (Q9): папка на месте — хвосты не предлагаются, запись остаётся
-                    row.StatusText = "⚠️ папка осталась — файлы заняты";
+                    // Красная линия (Q9): папка на месте — остатки не предлагаются, запись остаётся.
+                    // Называем факт (сколько осталось), а причину — как вероятную
+                    var left = result.RemainingEntries;
+                    row.StatusText = left > 0 ? $"⚠️ удалить не удалось — осталось записей: {left}" : "⚠️ папку удалить не удалось";
                     row.StatusColorKey = "AccentAmber";
                     MessageBox.Show(
-                        "Программа ещё не удалена: часть файлов не удалось удалить — они заняты.\n" +
-                        "Закройте программу и повторите попытку.\n\n" +
+                        (left > 0
+                            ? $"Программа ещё не удалена: удалить не удалось — в папке осталось записей: {left}.\n"
+                            : "Программа ещё не удалена: папку удалить не удалось.\n") +
+                        "Обычно так бывает, когда файлы или папка открыты запущенной программой — закройте её и повторите попытку.\n\n" +
                         "Остатки не предлагаются, пока папка на месте.",
                         "Удаление программы", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
@@ -1558,7 +1603,7 @@ namespace CleanerProWPF
 
                 // Запись убирается только после фактического удаления
                 if (!_portableStore.Forget(portable.FolderPath))
-                    MessageBox.Show("Программа удалена, но не удалось убрать запись о ней — файл настроек недоступен.",
+                    MessageBox.Show("Программа удалена, но запись о ней осталась в списке.\n" + StoreWriteFailed,
                         "Удаление программы", MessageBoxButton.OK, MessageBoxImage.Warning);
 
                 _historyStore.Append(new CleanupHistoryEntry
@@ -1578,7 +1623,8 @@ namespace CleanerProWPF
                         : "✅ Программа удалена в корзину.",
                     "Удаление программы", MessageBoxButton.OK, MessageBoxImage.Information);
 
-                await ShowLeftovers(new InstalledProgram { Name = portable.Name });
+                // Остатки уже найдены при удалении — повторного скана не нужно
+                RenderLeftovers(new InstalledProgram { Name = portable.Name }, result.Leftovers);
             }
             finally
             {
@@ -1611,47 +1657,35 @@ namespace CleanerProWPF
                     if (cts.IsCancellationRequested)
                         return;
 
+                    string iconPath;
+                    string installFolder;
                     if (row.IsPortable)
                     {
-                        // Переносимая: значок из её exe, место хранения — сама запись;
-                        // отсутствующая папка помечается (без кэша: обращение одно)
-                        if (row.IconPath == null)
-                            row.IconPath = _uninstallService.ResolveIconSource(row.Portable);
-                        var portableFolder = _uninstallService.ResolveInstallFolder(row.Portable);
-                        Dispatcher.BeginInvoke(new Action(() =>
-                        {
-                            if (cts.IsCancellationRequested)
-                                return;
-                            row.InstallFolder = portableFolder;
-                            row.FolderMissing = portableFolder.Length == 0;
-                        }), System.Windows.Threading.DispatcherPriority.Background);
+                        // Переносимая: значок из её exe, место хранения — сама запись
+                        // (без кэша: обращение одно, а папка могла исчезнуть)
+                        iconPath = _uninstallService.ResolveIconSource(row.Portable);
+                        installFolder = _uninstallService.ResolveInstallFolder(row.Portable);
                     }
                     else
                     {
-                        // Строка уже знает источник (задан при создании) — иначе разрешаем здесь, в фоне
-                        if (row.IconPath == null)
-                            row.IconPath = ResolveIconPathCached(row.Program);
-
-                        // Место хранения разрешается там же, в фоне: обращение к диску
-                        var folder = row.InstallFolder ?? ResolveInstallFolderCached(row.Program);
-                        Dispatcher.BeginInvoke(new Action(() =>
-                        {
-                            if (!cts.IsCancellationRequested && row.InstallFolder == null)
-                                row.InstallFolder = folder;
-                        }), System.Windows.Threading.DispatcherPriority.Background);
+                        // Разрешение ходит на диск — в фоне и один раз на программу (кэш)
+                        iconPath = ResolveIconPathCached(row.Program);
+                        installFolder = ResolveInstallFolderCached(row.Program);
                     }
 
-                    var cached = ProgramIconExtractor.FromCache(row.IconPath);
-                    if (cached != null)
+                    // Извлечение само берёт значок из кэша, если он уже загружался
+                    var icon = ProgramIconExtractor.Extract(iconPath);
+                    if (icon != null)
+                        ShowIcon(row, icon, cts);
+
+                    var folder = installFolder;
+                    Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        ShowIcon(row, cached, cts);
-                    }
-                    else
-                    {
-                        var icon = ProgramIconExtractor.Extract(row.IconPath);
-                        if (icon != null)
-                            ShowIcon(row, icon, cts);
-                    }
+                        if (cts.IsCancellationRequested)
+                            return;
+                        row.InstallFolder = folder;
+                        row.FolderMissing = row.IsPortable && folder.Length == 0;
+                    }), System.Windows.Threading.DispatcherPriority.Background);
                 }
             });
         }
@@ -1852,12 +1886,18 @@ namespace CleanerProWPF
             public string Path { get; init; }
         }
 
-        /// <summary>Показ остатков и возврат отчёта скана (для честного статуса удаления).</summary>
+        /// <summary>Скан остатков в фоне и показ панели; возврат отчёта — для честного статуса удаления.</summary>
         private async System.Threading.Tasks.Task<UninstallService.LeftoverReport> ShowLeftovers(InstalledProgram program)
         {
             // Скан может пройти по крупным папкам — в фоне (паттерн TIC-04)
             var report = await System.Threading.Tasks.Task.Run(() =>
                 _uninstallService.FindLeftovers(program, _portablePrograms.Select(p => p.Name)));
+            return RenderLeftovers(program, report);
+        }
+
+        /// <summary>Показ панели по готовому отчёту скана — без повторного скана.</summary>
+        private UninstallService.LeftoverReport RenderLeftovers(InstalledProgram program, UninstallService.LeftoverReport report)
+        {
             _leftoverProgram = program;
             _leftoverReport = report;
 
@@ -1957,9 +1997,10 @@ namespace CleanerProWPF
             });
 
             var unmarked = after.Files.Count - stillThere.Count;
+            // Факт — сколько осталось; причина (занятые файлы) — только как вероятная
             var summary = stillThere.Count == 0
                 ? "✅ Отмеченные остатки удалены."
-                : $"⚠️ Удалено частично — {stillThere.Count} из {files.Count} осталось на месте (файлы заняты):\n{string.Join("\n", stillThere)}";
+                : $"⚠️ Удалено частично — {stillThere.Count} из {files.Count} осталось на месте (обычно файлы открыты другой программой):\n{string.Join("\n", stillThere)}";
             if (unmarked > 0)
                 summary += $"\n\nВ списке остались неотмеченные записи: {unmarked}.";
 

@@ -65,7 +65,7 @@ namespace CleanerProWPF.Services
         /// </summary>
         public static IReadOnlyList<string> DefaultScanRoots()
         {
-            var temp = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var temp = NormalizeOrEmpty(Path.GetTempPath());
             return new[]
             {
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -210,15 +210,18 @@ namespace CleanerProWPF.Services
             public List<string> SearchedLocations { get; init; } = new List<string>();
         }
 
+        /// <summary>Отметка недоступного места в перечне проверенных: честное «не удалось проверить».</summary>
+        private const string InaccessibleSuffix = " — недоступен";
+
         /// <summary>
         /// Скан остатков (ADR-0006): уровень «Точно» — точное нормализованное совпадение
         /// имени с DisplayName; уровень «Похоже» — базовое имя (без версии и разрядности)
         /// и вложенная папка издателя. Имена других установленных программ исключаются
-        /// на обоих уровнях. В отчёте — перечень проверенных мест.
+        /// на обоих уровнях. В отчёте — перечень проверенных мест (недоступные помечены).
         /// </summary>
-        /// <param name="program">Программа, остатки которой ищутся.</param>
+        /// <param name="program">Программа, остатки которой ищутся; у переносимой нет записи в реестре.</param>
         /// <param name="protectedNames">
-        /// Имена Зарегистрированных переносимых программ: папка с таким именем им принадлежит,
+        /// Имена других Зарегистрированных переносимых программ: папка с таким именем им принадлежит,
         /// даже если совпадает с именем удаляемой программы.
         /// </param>
         public LeftoverReport FindLeftovers(InstalledProgram program, IEnumerable<string> protectedNames = null)
@@ -230,15 +233,16 @@ namespace CleanerProWPF.Services
             var normalized = NormalizeName(program.Name);
             // Базовое имя — DisplayName без версии и разрядности; уровень «Похоже»
             var normalizedBase = NormalizeName(BaseName(program.Name));
-            // Исключение «чужих» имён: НО программа может быть зарегистрирована дважды
-            // (HKLM+Wow6432Node, HKLM+HKCU) — её собственное имя не должно попадать
-            // в исключения, иначе остатки самой программы душатся ложным «чисто»
+            // Собственное имя не защищается от самой программы только у установленной: она может
+            // быть зарегистрирована дважды (HKLM+Wow6432Node, HKLM+HKCU), и тогда её имя не должно
+            // попадать в исключения — иначе остатки душатся ложным «чисто». У переносимой записи
+            // в реестре нет: одноимённая установленная программа для неё чужая и защищается.
+            var hasOwnRegistryEntry = !string.IsNullOrEmpty(program.RegistryKeyPath);
             var otherProgramNames = ListInstalledPrograms()
                 .Where(p => !string.Equals(p.RegistryKeyPath, program.RegistryKeyPath, StringComparison.OrdinalIgnoreCase))
                 .Select(p => NormalizeName(p.Name))
-                .Where(n => n.Length > 0 && n != normalized)
+                .Where(n => n.Length > 0 && (!hasOwnRegistryEntry || n != normalized))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            // Переносимые двойники — другие программы, даже с тем же именем: не отфильтровываются
             foreach (var name in protectedNames ?? Enumerable.Empty<string>())
             {
                 var normalizedProtected = NormalizeName(name);
@@ -248,22 +252,30 @@ namespace CleanerProWPF.Services
 
             var candidates = new List<(string Path, LeftoverConfidence Confidence)>();
 
+            // Издатель — только простое имя: путь или «..» в записи реестра не должны уводить скан за корень
+            var publisher = IsPlainName(program.Publisher) ? program.Publisher.Trim() : "";
+
             foreach (var root in ScanRoots)
             {
-                report.SearchedLocations.Add(root);
-                CollectTopLevelMatches(candidates, root, normalized, normalizedBase, nestedUnderPublisher: false);
+                var accessible = CollectTopLevelMatches(candidates, root, normalized, normalizedBase, nestedUnderPublisher: false);
+                report.SearchedLocations.Add(accessible ? root : root + InaccessibleSuffix);
 
-                // Вложенная папка издателя — всегда уровень «Похоже»
-                if (!string.IsNullOrWhiteSpace(program.Publisher))
-                    CollectTopLevelMatches(candidates, Path.Combine(root, program.Publisher), normalized, normalizedBase, nestedUnderPublisher: true);
+                // Вложенная папка издателя — всегда уровень «Похоже»; в перечень попадает, если проверялась
+                if (publisher.Length > 0)
+                {
+                    var publisherDir = Path.Combine(root, publisher);
+                    if (CollectTopLevelMatches(candidates, publisherDir, normalized, normalizedBase, nestedUnderPublisher: true))
+                        report.SearchedLocations.Add(publisherDir);
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(program.InstallLocation) && Directory.Exists(program.InstallLocation))
-                candidates.Add((program.InstallLocation.TrimEnd(Path.DirectorySeparatorChar), LeftoverConfidence.Exact));
+                candidates.Add((FolderPath.Normalize(program.InstallLocation), LeftoverConfidence.Exact));
 
             foreach (var candidate in candidates.DistinctBy(c => c.Path, StringComparer.OrdinalIgnoreCase))
             {
-                // Исключение других программ: имя совпадает с DisplayName установленной программы
+                // Исключение других программ: имя совпадает с DisplayName установленной
+                // или переносимой программы
                 if (otherProgramNames.Contains(NormalizeName(Path.GetFileName(candidate.Path))))
                     continue;
 
@@ -281,25 +293,27 @@ namespace CleanerProWPF.Services
                 report.Files.Add(new LeftoverFile { Path = candidate.Path, SizeBytes = size, Confidence = candidate.Confidence });
             }
 
-            // Ключи реестра: HKCU и HKLM Software\<Имя> — точное совпадение
+            // Ключи реестра: HKCU и HKLM Software\<Имя> — точное совпадение. Если с удаляемой
+            // программой совпадает имя другой живой программы — ключ её, не остаток.
+            var keyBelongsToOtherProgram = otherProgramNames.Contains(normalized);
             foreach (var (rootName, root) in new[]
                      {
                          ("HKEY_CURRENT_USER", Registry.CurrentUser),
                          ("HKEY_LOCAL_MACHINE", Registry.LocalMachine)
                      })
             {
+                var keyPath = rootName + @"\Software\" + program.Name;
                 RegistryKey key = null;
                 try
                 {
-                    var keyPath = rootName + @"\Software\" + program.Name;
-                    report.SearchedLocations.Add(keyPath);
                     key = root.OpenSubKey(@"Software" + "\\" + program.Name);
-                    if (key != null)
+                    report.SearchedLocations.Add(keyPath);
+                    if (key != null && !keyBelongsToOtherProgram)
                         report.RegistryKeys.Add(new LeftoverRegistryKey { Path = keyPath });
                 }
                 catch
                 {
-                    // нет доступа к ветке — не остаток для этого пользователя
+                    report.SearchedLocations.Add(keyPath + InaccessibleSuffix); // нет доступа к ветке
                 }
                 finally
                 {
@@ -310,12 +324,25 @@ namespace CleanerProWPF.Services
             return report;
         }
 
+        /// <summary>Простое имя без элементов пути — не корень, без разделителей и без «..».</summary>
+        private static bool IsPlainName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return false;
+            var trimmed = name.Trim();
+            return trimmed != "."
+                   && trimmed != ".."
+                   && trimmed.IndexOf(Path.DirectorySeparatorChar) < 0
+                   && trimmed.IndexOf(Path.AltDirectorySeparatorChar) < 0
+                   && !Path.IsPathRooted(trimmed);
+        }
+
         // ---------- Отображение программы в списке (v1.6) ----------
 
         /// <summary>
         /// Источник значка программы — три уровня: DisplayIcon из реестра (существующий файл)
-        /// → первый исполняемый файл в папке установки → пусто (заглушка в интерфейсе).
-        /// Ничего не извлекает и никуда не пишет — только разрешение пути.
+        /// → первый исполняемый файл в месте хранения (папка установки или папка деинсталлятора)
+        /// → пусто (заглушка в интерфейсе). Ничего не извлекает и никуда не пишет.
         /// </summary>
         public string ResolveIconSource(InstalledProgram program)
         {
@@ -326,24 +353,7 @@ namespace CleanerProWPF.Services
             if (fromRegistry.Length > 0 && File.Exists(fromRegistry))
                 return fromRegistry;
 
-            var folder = program.InstallLocation;
-            if (folder.Length > 0 && Directory.Exists(folder))
-            {
-                try
-                {
-                    var exe = Directory.EnumerateFiles(folder, "*.exe")
-                        .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
-                        .FirstOrDefault();
-                    if (exe != null)
-                        return exe;
-                }
-                catch
-                {
-                    // нечитаемая папка установки — заглушка
-                }
-            }
-
-            return "";
+            return FirstExeInFolder(ResolveInstallFolder(program));
         }
 
         /// <summary>
@@ -358,8 +368,13 @@ namespace CleanerProWPF.Services
             if (!string.IsNullOrWhiteSpace(program.ExePath) && File.Exists(program.ExePath))
                 return program.ExePath;
 
-            var folder = program.FolderPath;
-            if (!Directory.Exists(folder))
+            return FirstExeInFolder(program.FolderPath);
+        }
+
+        /// <summary>Первый по алфавиту exe в папке; пусто, если папки нет или exe не найдены.</summary>
+        private static string FirstExeInFolder(string folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
                 return "";
             try
             {
@@ -369,7 +384,7 @@ namespace CleanerProWPF.Services
             }
             catch
             {
-                return "";
+                return ""; // нечитаемая папка — заглушка
             }
         }
 
@@ -378,7 +393,7 @@ namespace CleanerProWPF.Services
         {
             if (program == null || string.IsNullOrWhiteSpace(program.FolderPath))
                 return "";
-            var folder = program.FolderPath.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var folder = NormalizeOrEmpty(program.FolderPath);
             return DirectoryExists(folder) ? folder : "";
         }
 
@@ -431,7 +446,7 @@ namespace CleanerProWPF.Services
             if (program == null)
                 return "";
 
-            var location = (program.InstallLocation ?? "").Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var location = NormalizeOrEmpty(program.InstallLocation);
             if (location.Length > 0 && DirectoryExists(location))
                 return location;
 
@@ -459,12 +474,22 @@ namespace CleanerProWPF.Services
             catch { return false; }
         }
 
+        /// <summary>Нормализованный путь к папке или пусто — для значений из реестра, где бывают битые пути.</summary>
+        private static string NormalizeOrEmpty(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return "";
+            try { return FolderPath.Normalize(path); }
+            catch { return ""; }
+        }
+
         /// <summary>
         /// Папки непосредственно в каталоге, чьё имя равно имени программы или её
         /// базенному имени. В корне скана полное имя даёт «Точно», базовое — «Похоже»;
-        /// внутри папки издателя любое совпадение — «Похоже». Нечитаемый каталог пропускается.
+        /// внутри папки издателя любое совпадение — «Похоже».
+        /// Возвращает false, если каталог недоступен (нет такого, нет прав).
         /// </summary>
-        private static void CollectTopLevelMatches(List<(string Path, LeftoverConfidence Confidence)> candidates,
+        private static bool CollectTopLevelMatches(List<(string Path, LeftoverConfidence Confidence)> candidates,
             string root, string normalized, string normalizedBase, bool nestedUnderPublisher)
         {
             IEnumerable<string> directories;
@@ -474,7 +499,7 @@ namespace CleanerProWPF.Services
             }
             catch
             {
-                return; // нет доступа — корень проверен настолько, насколько возможно
+                return false; // нет доступа — каталог проверить не удалось
             }
 
             foreach (var directory in directories)
@@ -495,6 +520,8 @@ namespace CleanerProWPF.Services
                 else if (normalizedBase.Length > 0 && normalizedLeaf == normalizedBase)
                     candidates.Add((directory, LeftoverConfidence.Similar));
             }
+
+            return true;
         }
 
         /// <summary>
@@ -551,7 +578,7 @@ namespace CleanerProWPF.Services
                 folder = path.Trim();
                 if (File.Exists(folder))
                     folder = Path.GetDirectoryName(folder);
-                folder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                folder = FolderPath.Normalize(folder);
             }
             catch
             {
@@ -561,18 +588,17 @@ namespace CleanerProWPF.Services
             if (!Directory.Exists(folder))
                 return Refuse(folder, "Папка не существует.");
 
-            var root = Path.GetPathRoot(folder)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (string.Equals(folder, root, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(folder, Path.GetPathRoot(folder), StringComparison.OrdinalIgnoreCase))
                 return Refuse(folder, "Это корень диска. Укажите папку самой программы.");
 
             foreach (var (systemPath, title, hard) in SystemLocations())
             {
                 if (string.IsNullOrEmpty(systemPath))
                     continue;
-                var location = systemPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var location = FolderPath.Normalize(systemPath);
 
                 // сам каталог или то, что его содержит (C:\\Users содержит профили)
-                if (SameFolder(location, folder) || IsInside(location, folder))
+                if (FolderPath.Same(location, folder) || IsInside(location, folder))
                     return Refuse(folder, $"«{title}» — не место переносимой программы. Укажите папку самой программы.");
 
                 // внутри Windows и Program Files переносимых программ не бывает
@@ -587,7 +613,7 @@ namespace CleanerProWPF.Services
                 string knownFolder;
                 try
                 {
-                    knownFolder = Path.GetFullPath(known).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    knownFolder = FolderPath.Normalize(known);
                 }
                 catch
                 {
@@ -595,7 +621,7 @@ namespace CleanerProWPF.Services
                 }
 
                 var title = Path.GetFileName(knownFolder);
-                if (SameFolder(knownFolder, folder))
+                if (FolderPath.Same(knownFolder, folder))
                     return Refuse(folder, $"Эта папка уже принадлежит программе «{title}».");
                 if (IsInside(knownFolder, folder))
                     return Refuse(folder, $"Внутри находится другая программа — «{title}». Укажите папку самой программы.");
@@ -609,7 +635,7 @@ namespace CleanerProWPF.Services
             return new FolderAdmission { Allowed = false, Reason = reason, Folder = folder ?? "" };
         }
 
-        /// <summary>child лежит строго внутри parent.</summary>
+        /// <summary>child лежит строго внутри parent (оба пути нормализованы).</summary>
         private static bool IsInside(string child, string parent)
         {
             if (string.IsNullOrEmpty(child) || string.IsNullOrEmpty(parent))
@@ -618,35 +644,59 @@ namespace CleanerProWPF.Services
                 || child.StartsWith(parent + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool SameFolder(string a, string b)
-        {
-            return string.Equals(
-                (a ?? "").TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                (b ?? "").TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                StringComparison.OrdinalIgnoreCase);
-        }
-
         /// <summary>
         /// Места, которые нельзя регистрировать как переносимую программу:
         /// (путь, название для объяснения, «жёсткое» — внутри него тоже запрещено).
         /// </summary>
         private static IEnumerable<(string Path, string Title, bool Hard)> SystemLocations()
         {
-            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             yield return (Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Windows", true);
             yield return (Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Program Files", true);
             yield return (Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Program Files (x86)", true);
-            yield return (profile, "профиль пользователя", false);
-            yield return (Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Рабочий стол", false);
-            yield return (Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Документы", false);
-            yield return (Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Музыка", false);
-            yield return (Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Изображения", false);
-            yield return (Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Видео", false);
-            if (!string.IsNullOrEmpty(profile))
-                yield return (Path.Combine(profile, "Downloads"), "Загрузки", false);
+            yield return (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "профиль пользователя", false);
             yield return (Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ProgramData", false);
-            yield return (Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AppData", false);
-            yield return (Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AppData\\Local", false);
+
+            // Стандартные подпапки профиля — как их видит сама Windows (локализованные и
+            // перенесённые «Загрузки», «Сохранённые игры» и т.п.). Название — имя папки.
+            foreach (var shellFolder in UserProfileShellFolders())
+                yield return (shellFolder, Path.GetFileName(shellFolder), false);
+        }
+
+        /// <summary>
+        /// Известные папки профиля из «User Shell Folders» (HKCU): Рабочий стол, Документы,
+        /// Загрузки, музыка, изображения, видео, сохранённые игры, AppData и другие.
+        /// Нечитаемый раздел даёт пустой список — тогда работают явные системные папки выше.
+        /// </summary>
+        internal static IReadOnlyList<string> UserProfileShellFolders()
+        {
+            var result = new List<string>();
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders");
+                if (key == null)
+                    return result;
+
+                foreach (var valueName in key.GetValueNames())
+                {
+                    if (!(key.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string raw)
+                        || string.IsNullOrWhiteSpace(raw))
+                        continue;
+                    try
+                    {
+                        result.Add(FolderPath.Normalize(Environment.ExpandEnvironmentVariables(raw)));
+                    }
+                    catch
+                    {
+                        // битое значение в реестре — пропускается
+                    }
+                }
+            }
+            catch
+            {
+                // раздел недоступен — список остаётся тем, что успели собрать
+            }
+
+            return result.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         /// <summary>Нормализация имени для сопоставления: обрезка, нижний регистр.</summary>
@@ -770,16 +820,25 @@ namespace CleanerProWPF.Services
             var cleaning = new CleaningService { DeletionDirectory = DeletionDirectory };
             cleaning.Clean(0, path, permanent); // содержимое (внутри — reparse-безопасность, цель ссылки не затрагивается)
 
-            // Ссылки внутри папки — часть остатка: удаляем саму ссылку (RemoveDirectory
-            // у reparse-точки не трогает цель), чтобы папка могла уйти целиком
+            // Ссылки внутри папки — часть остатка. Каталог-ссылка (junction, ссылка на папку)
+            // снимается сам: RemoveDirectory у reparse-точки не трогает цель. Файл с признаком
+            // ссылки — символьная ссылка или облачный плейсхолдер — удаляется как файл:
+            // ссылка не ведёт в цель, плейсхолдер и есть сам файл
             try
             {
                 foreach (var entry in Directory.EnumerateFileSystemEntries(path))
                 {
                     try
                     {
-                        if (IsReparsePoint(entry))
-                            Directory.Delete(entry, false);
+                        if (!IsReparsePoint(entry))
+                            continue;
+                        var info = new DirectoryInfo(entry);
+                        if (!info.Exists)
+                            File.Delete(entry);                      // файл-ссылка или облачный файл
+                        else if (info.LinkTarget != null)
+                            Directory.Delete(entry, false);         // junction / ссылка на папку — только ссылка
+                        else
+                            Directory.Delete(entry, true);          // облачная папка-плейсхолдер — обычная папка
                     }
                     catch { }
                 }
@@ -803,29 +862,43 @@ namespace CleanerProWPF.Services
         {
             /// <summary>Папка программы фактически исчезла.</summary>
             public bool Removed { get; init; }
-            /// <summary>Остатки после удаления; null — программа ещё не удалена, хвосты не ищутся.</summary>
+            /// <summary>Остатки после удаления; null — программа ещё не удалена, остатки не ищутся.</summary>
             public LeftoverReport Leftovers { get; init; }
+            /// <summary>Сколько записей осталось в папке, если удалить её не удалось (для честного статуса).</summary>
+            public int RemainingEntries { get; init; }
         }
 
         /// <summary>
         /// Удаление переносимой программы: папка целиком (в корзину или насовсем), затем —
         /// только если папка фактически исчезла — скан Остатков по её имени.
-        /// Если что-то осталось (файл занят), скан не запускается: «программа ещё не удалена».
+        /// Если что-то осталось (например, файл занят), скан не запускается: «программа ещё не удалена».
         /// </summary>
         /// <param name="protectedNames">Имена других переносимых программ; собственное имя не защищается от себя.</param>
         public PortableRemovalResult RemovePortableProgram(PortableProgram program, bool permanent, IEnumerable<string> protectedNames = null)
         {
-            var notRemoved = new PortableRemovalResult { Removed = false, Leftovers = null };
             if (program == null || string.IsNullOrWhiteSpace(program.FolderPath))
-                return notRemoved;
+                return new PortableRemovalResult { Removed = false };
 
-            var folder = program.FolderPath.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string folder;
+            try
+            {
+                folder = FolderPath.Normalize(program.FolderPath);
+            }
+            catch
+            {
+                return new PortableRemovalResult { Removed = false };
+            }
+
             if (!DirectoryExists(folder))
-                return notRemoved;
+                return new PortableRemovalResult { Removed = false };
 
             DeleteLeftoverFiles(folder, permanent);
             if (DirectoryExists(folder))
-                return notRemoved;
+            {
+                // что осталось — считаем, чтобы статус был фактом, а не догадкой о причине
+                var remaining = new CleaningService().EnumerateDeletions(folder);
+                return new PortableRemovalResult { Removed = false, RemainingEntries = remaining.TotalEntries };
+            }
 
             var scanTarget = new InstalledProgram { Name = program.Name };
             var ownName = NormalizeName(program.Name);

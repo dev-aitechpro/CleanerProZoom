@@ -175,6 +175,56 @@ namespace CleanerProWPF.Tests
             Assert.Empty(leftovers.Files);
         }
 
+        // ---------- Издатель не должен уводить скан за пределы корня ----------
+
+        [Theory]
+        [InlineData(true)]  // абсолютный путь
+        [InlineData(false)] // относительный путь вверх («..\..»)
+        public void FindLeftovers_PublisherIsAPath_DoesNotScanOutsideRoot(bool absolute)
+        {
+            var outside = Path.Combine(Path.GetTempPath(), "cn-conf-out-" + Guid.NewGuid().ToString("N"));
+            _tempDirs.Add(outside);
+            var service = ServiceWithRoot(out var root);
+            Folder(outside, "cn-trap-game");
+            var publisher = absolute ? outside : Path.GetRelativePath(root, outside);
+
+            var leftovers = service.FindLeftovers(new InstalledProgram
+            {
+                Name = "cn-trap-game",
+                Publisher = publisher,
+                RegistryKeyPath = @"HKEY_CURRENT_USER\SOFTWARE\cn-test-none"
+            });
+
+            Assert.Empty(leftovers.Files);
+        }
+
+        // ---------- Честный перечень проверенных мест ----------
+
+        [Fact]
+        public void FindLeftovers_MissingRoot_ReportedAsInaccessibleNotAsChecked()
+        {
+            var missing = Path.Combine(Path.GetTempPath(), "cn-missing-" + Guid.NewGuid().ToString("N"));
+            var service = ServiceWithRoot(out var root);
+            var withMissing = new UninstallService(new[] { root, missing });
+
+            var leftovers = withMissing.FindLeftovers(Program("cn-nothing-xyz"));
+
+            Assert.Contains(leftovers.SearchedLocations, l => l == root);
+            Assert.Contains(leftovers.SearchedLocations, l => l.StartsWith(missing) && l.Contains("недоступ"));
+            Assert.DoesNotContain(leftovers.SearchedLocations, l => l == missing);
+        }
+
+        [Fact]
+        public void FindLeftovers_PublisherFolderSearched_ListedAmongSearchedLocations()
+        {
+            var service = ServiceWithRoot(out var root);
+            Directory.CreateDirectory(Path.Combine(root, "Acme"));
+
+            var leftovers = service.FindLeftovers(Program("Some Game", "Acme"));
+
+            Assert.Contains(Path.Combine(root, "Acme"), leftovers.SearchedLocations);
+        }
+
         // ---------- Защита имён зарегистрированных переносимых программ ----------
 
         [Theory]
