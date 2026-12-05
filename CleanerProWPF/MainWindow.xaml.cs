@@ -1155,6 +1155,20 @@ namespace CleanerProWPF
             public bool HasUninstaller => Program.HasUninstaller;
             public Visibility NoUninstallerMark => Program.HasUninstaller ? Visibility.Collapsed : Visibility.Visible;
 
+            /// <summary>
+            /// Источник значка (путь exe/dll/ico); пустая строка — заглушка;
+            /// null — ещё не разрешён (загрузчик разрешит в фоне).
+            /// </summary>
+            public string IconPath { get; set; }
+
+            private System.Windows.Media.ImageSource _icon;
+            /// <summary>Значок программы; null — ещё не загружен или его нет (тогда видна заглушка).</summary>
+            public System.Windows.Media.ImageSource Icon
+            {
+                get { return _icon; }
+                set { Set(ref _icon, value); }
+            }
+
             private string _statusText = "";
             public string StatusText
             {
@@ -1255,9 +1269,78 @@ namespace CleanerProWPF
             if (filter.Length > 0)
                 filtered = filtered.Where(p => p.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
                                             || p.Publisher.Contains(filter, StringComparison.OrdinalIgnoreCase));
-            ProgramsList.ItemsSource = filtered
+            var rows = filtered
                 .Select(p => new ProgramRow { Program = p })
                 .ToList();
+            ProgramsList.ItemsSource = rows;
+            StartIconLoading(rows);
+        }
+
+        // ---------- Значки программ (v1.6 тикет 02) ----------
+
+        // Значки извлекаются в фоне, по одному: список не тормозит; повторный поиск
+        // по списку берёт значки из кэша. Пересборка списка отменяет предыдущую загрузку.
+        private System.Threading.CancellationTokenSource _iconLoadCts;
+
+        // Источник значка по ключу записи программы: разрешение ходит на диск, поэтому
+        // делается один раз на программу, а не на каждую строку при каждом поиске
+        private readonly Dictionary<string, string> _iconPathCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly object _iconPathLock = new object();
+
+        private void StartIconLoading(List<ProgramRow> rows)
+        {
+            _iconLoadCts?.Cancel();
+            var cts = new System.Threading.CancellationTokenSource();
+            _iconLoadCts = cts;
+
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                foreach (var row in rows)
+                {
+                    if (cts.IsCancellationRequested)
+                        return;
+
+                    // Строка уже знает источник (задан при создании) — иначе разрешаем здесь, в фоне
+                    if (row.IconPath == null)
+                        row.IconPath = ResolveIconPathCached(row.Program);
+
+                    var cached = ProgramIconExtractor.FromCache(row.IconPath);
+                    if (cached != null)
+                    {
+                        ShowIcon(row, cached, cts);
+                        continue;
+                    }
+
+                    var icon = ProgramIconExtractor.Extract(row.IconPath);
+                    if (icon != null)
+                        ShowIcon(row, icon, cts);
+                }
+            });
+        }
+
+        private string ResolveIconPathCached(InstalledProgram program)
+        {
+            var key = program?.RegistryKeyPath ?? "";
+            lock (_iconPathLock)
+            {
+                if (_iconPathCache.TryGetValue(key, out var known))
+                    return known;
+            }
+            var resolved = program == null ? "" : _uninstallService.ResolveIconSource(program);
+            lock (_iconPathLock)
+            {
+                _iconPathCache[key] = resolved;
+            }
+            return resolved;
+        }
+
+        private void ShowIcon(ProgramRow row, System.Windows.Media.ImageSource icon, System.Threading.CancellationTokenSource cts)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!cts.IsCancellationRequested)
+                    row.Icon = icon;
+            }), System.Windows.Threading.DispatcherPriority.Background);
         }
 
         // ---------- Деинсталляция (v1.5 тикет 02) ----------

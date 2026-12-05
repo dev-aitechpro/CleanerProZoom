@@ -22,6 +22,8 @@ namespace CleanerProWPF.Services
         public bool HasUninstaller { get; init; }
         /// <summary>Полный путь ключа записи — по нему проверяется исчезновение после деинсталляции.</summary>
         public string RegistryKeyPath { get; init; } = "";
+        /// <summary>DisplayIcon из реестра («файл,индекс») — первый уровень для значка; может быть пуст.</summary>
+        public string DisplayIcon { get; init; } = "";
     }
 
     /// <summary>
@@ -103,6 +105,7 @@ namespace CleanerProWPF.Services
                             Publisher = (key.GetValue("Publisher") as string ?? "").Trim(),
                             UninstallString = uninstallString.Trim(),
                             InstallLocation = (key.GetValue("InstallLocation") as string ?? "").Trim(),
+                            DisplayIcon = (key.GetValue("DisplayIcon") as string ?? "").Trim(),
                             EstimatedSizeBytes = (long)sizeKb * 1024,
                             HasUninstaller = !string.IsNullOrWhiteSpace(uninstallString),
                             RegistryKeyPath = hive.Name + "\\" + subKeyPath + "\\" + keyName,
@@ -267,6 +270,82 @@ namespace CleanerProWPF.Services
             }
 
             return report;
+        }
+
+        // ---------- Отображение программы в списке (v1.6) ----------
+
+        /// <summary>
+        /// Источник значка программы — три уровня: DisplayIcon из реестра (существующий файл)
+        /// → первый исполняемый файл в папке установки → пусто (заглушка в интерфейсе).
+        /// Ничего не извлекает и никуда не пишет — только разрешение пути.
+        /// </summary>
+        public string ResolveIconSource(InstalledProgram program)
+        {
+            if (program == null)
+                return "";
+
+            var fromRegistry = ResolveDisplayIcon(program);
+            if (fromRegistry.Length > 0 && File.Exists(fromRegistry))
+                return fromRegistry;
+
+            var folder = program.InstallLocation;
+            if (folder.Length > 0 && Directory.Exists(folder))
+            {
+                try
+                {
+                    var exe = Directory.EnumerateFiles(folder, "*.exe")
+                        .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                        .FirstOrDefault();
+                    if (exe != null)
+                        return exe;
+                }
+                catch
+                {
+                    // нечитаемая папка установки — заглушка
+                }
+            }
+
+            return "";
+        }
+
+        /// <summary>
+        /// Разбор DisplayIcon: кавычки или путь целиком, затем отсечение «,индекс».
+        /// Относительный путь разрешается против папки деинсталлятора; неразрешимый — пусто.
+        /// </summary>
+        internal static string ResolveDisplayIcon(InstalledProgram program)
+        {
+            var raw = program.DisplayIcon?.Trim() ?? "";
+            if (raw.Length == 0)
+                return "";
+
+            string file;
+            if (raw[0] == '"')
+            {
+                var close = raw.IndexOf('"', 1);
+                if (close < 0)
+                    return "";
+                file = raw.Substring(1, close - 1).Trim();
+            }
+            else
+            {
+                var comma = raw.LastIndexOf(',');
+                file = comma > 0 && comma + 1 < raw.Length && int.TryParse(raw.Substring(comma + 1), out _)
+                    ? raw.Substring(0, comma).Trim()
+                    : raw;
+            }
+
+            if (file.Length == 0)
+                return "";
+            if (Path.IsPathRooted(file))
+                return file;
+
+            var (uninstaller, _) = SplitUninstallCommand(program.UninstallString ?? "");
+            if (uninstaller != null && Path.IsPathRooted(uninstaller))
+            {
+                try { return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(uninstaller), file)); }
+                catch { return ""; }
+            }
+            return "";
         }
 
         /// <summary>Нормализация имени для сопоставления: обрезка, нижний регистр.</summary>

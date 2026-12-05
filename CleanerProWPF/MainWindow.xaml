@@ -436,10 +436,18 @@
                                         <Border Style="{StaticResource TaskItemStyle}" Tag="{Binding}">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <!-- Значок программы (v1.6 тикет 02); под ним заглушка — видна, пока значок не загружен или его нет -->
+                                                <Grid Grid.Column="0" Width="36" Height="36" Margin="0,0,14,0" VerticalAlignment="Center">
+                                                    <Path Stretch="Uniform" Width="30" Height="30" Opacity="0.55" Fill="{DynamicResource TextSecondary}"
+                                                          Data="F0 M3 4h18v16H3V4zm2 2v3h14V6H5zm1.5 1.5a1 1 0 1 0 2 0 1 1 0 0 0-2 0zm3 0a1 1 0 1 0 2 0 1 1 0 0 0-2 0zM6 12h12v5H6v-5z"/>
+                                                    <Image Source="{Binding Icon}" Width="32" Height="32"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                </Grid>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="Medium"
                                                                Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
                                                     <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
@@ -450,7 +458,7 @@
                                                                    Visibility="{Binding NoUninstallerMark}"/>
                                                     </StackPanel>
                                                 </StackPanel>
-                                                <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"
                                                             Margin="0,0,12,0" MinWidth="110">
                                                     <Button Content="Деинсталлировать" Click="Deinstall_Click"
                                                             IsEnabled="{Binding HasUninstaller}"
